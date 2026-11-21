@@ -2,6 +2,7 @@
 #include "../DefaultUI.h"
 #include "UnlockerImpl.h"
 #include "TokenValidator.h"
+#include "OfflineActivationDialog.h"
 
 #include <array>
 #include <chrono>
@@ -124,9 +125,78 @@ namespace inlay::internal {
             runDefaultUITests();
             runOfflineURLTests();
             runOfflineImportTests();
+            runOfflineQrTests();
+            runApiErrorMessageTests();
         }
 
     private:
+        void runApiErrorMessageTests() {
+            beginTest("API errors describe connection failures");
+            Api::Result<Api::AuthResponse> result;
+            expectEquals(result.toErrMsg(), juce::String("Check your internet connection"));
+            result.statusCode = 500;
+            result.nokPayload = "server error";
+            expectEquals(result.toErrMsg(), juce::String("Status: 500, Body: server error"));
+        }
+
+        void runOfflineQrTests() {
+            beginTest("Offline QR renders a quiet zone and rejects oversized URLs");
+            const auto image = makeOfflineActivationQrImage("https://example.com/app/auth/start-offline?meta=dGVzdA%3D%3D");
+            expect(image.isValid());
+            expectEquals(image.getWidth(), image.getHeight());
+            expect(image.getPixelAt(0, 0) == juce::Colours::white);
+            expect(!makeOfflineActivationQrImage(juce::String::repeatedString("a", 5000)).isValid());
+
+            beginTest("Offline link follows configuration and activation status");
+            Unlocker::Config config;
+            config.productId = "test-product-id";
+            config.offlineActivationEnabled = true;
+            Unlocker enabled(config);
+            enabled._impl->setStatus(Unlocker::Status::activationRequired);
+            DefaultUI ui(enabled);
+            ui.setSize(400, 400);
+            juce::Component* link = nullptr;
+            juce::Label* separator = nullptr;
+            for (auto* child : ui.getChildren())
+                if (child->getComponentID() == "inlay-offline-activation") link = child;
+                else if (child->getComponentID() == "inlay-offline-separator") separator = dynamic_cast<juce::Label*>(child);
+            expect(link != nullptr && link->isVisible());
+            expect(separator != nullptr && separator->isVisible());
+            if (separator != nullptr) expectEquals(separator->getText(), juce::String("or"));
+            if (link != nullptr) {
+                if (auto* button = dynamic_cast<juce::TextButton*>(link))
+                    expectEquals(button->getButtonText(), juce::String("Activate offline"));
+                if (separator != nullptr) expect(separator->getBottom() <= link->getY());
+                for (auto* child : ui.getChildren())
+                    if (auto* button = dynamic_cast<juce::TextButton*>(child); button != nullptr && button->getButtonText() == "Activate")
+                        expect(separator != nullptr && separator->getY() >= button->getBottom());
+            }
+            beginTest("Offline link opens a modal and Cancel closes it");
+            if (auto* button = dynamic_cast<juce::TextButton*>(link)) button->onClick();
+            juce::DialogWindow* window = nullptr;
+            for (int i = 0; i < juce::TopLevelWindow::getNumTopLevelWindows(); ++i) {
+                auto* candidate = dynamic_cast<juce::DialogWindow*>(juce::TopLevelWindow::getTopLevelWindow(i));
+                if (candidate != nullptr && candidate->getName() == "Offline activation") window = candidate;
+            }
+            expect(window != nullptr && window->isVisible());
+            if (window != nullptr) {
+                auto* cancel = dynamic_cast<juce::TextButton*>(window->getContentComponent()->findChildWithID("inlay-offline-cancel"));
+                expect(cancel != nullptr);
+                if (cancel != nullptr) cancel->onClick();
+                expect(!window->isVisible());
+            }
+            enabled._impl->setStatus(Unlocker::Status::unlocked);
+            enabled.sendSynchronousChangeMessage();
+            expect(link != nullptr && !link->isVisible());
+            expect(separator != nullptr && !separator->isVisible());
+            config.offlineActivationEnabled = false;
+            Unlocker disabled(config);
+            disabled._impl->setStatus(Unlocker::Status::activationRequired);
+            DefaultUI disabledUI(disabled);
+            for (auto* child : disabledUI.getChildren())
+                if (child->getComponentID() == "inlay-offline-activation") expect(!child->isVisible());
+        }
+
         void runOfflineImportTests() {
             beginTest("Offline import validates and saves a signed token");
             juce::RSAKey publicKey, privateKey;
@@ -512,6 +582,9 @@ namespace inlay::internal {
 
                 defaultUI.resized();
                 for (auto *child : defaultUI.getChildren()) {
+                    if ((child->getComponentID() == "inlay-offline-activation"
+                         || child->getComponentID() == "inlay-offline-separator") && !child->isVisible())
+                        continue;
                     expect(!child->getBounds().isEmpty());
                     expect(defaultUI.getLocalBounds().contains(child->getBounds()));
 

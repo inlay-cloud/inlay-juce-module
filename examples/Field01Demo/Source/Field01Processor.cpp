@@ -12,6 +12,7 @@ inlay::Unlocker::Config makeUnlockerConfig()
     config.productId = productId;
     config.publicKey = publicKey;
     config.apiURL = "https://api-dev.inlay.cloud";
+    config.offlineActivationEnabled = true;
     return config;
 }
 

@@ -3,6 +3,8 @@
 #include "internal/Api.cpp"
 #include "internal/SignatureVerification.cpp"
 #include "internal/AuthCallbackListener.cpp"
+#include "internal/third_party/qrcodegen/qrcodegen.cpp"
+#include "internal/OfflineActivationDialog.cpp"
 #include "internal/TokenValidator.cpp"
 #include "internal/UnlockerImpl.cpp"
 #include "Unlocker.cpp"

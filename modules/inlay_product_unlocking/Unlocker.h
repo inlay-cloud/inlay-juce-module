@@ -8,6 +8,7 @@
 
 namespace inlay::internal {
     class UnlockerImpl;
+    class UnlockerTests;
 }
 
 namespace inlay {
@@ -139,6 +140,7 @@ namespace inlay {
         void openWebsite(const juce::String &url) const;
 
     private:
+        friend class internal::UnlockerTests;
         std::unique_ptr<internal::UnlockerImpl> _impl;
     };
 } // namespace inlay

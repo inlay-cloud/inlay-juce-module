@@ -1,4 +1,5 @@
 #include "DefaultUI.h"
+#include "internal/OfflineActivationDialog.h"
 
 #include <cmath>
 
@@ -10,6 +11,7 @@ namespace inlay {
         constexpr auto backdropRefreshIntervalMs = 100;
         constexpr auto buttonHeight = 28;
         constexpr auto buttonWidth = 96;
+        constexpr auto offlineButtonWidth = 140;
         constexpr auto buttonGap = 8;
         constexpr auto textGap = 4;
         constexpr auto controlsGap = 10;
@@ -47,6 +49,21 @@ namespace inlay {
     }
 
     namespace internal {
+        class OfflineActivationWindow : public juce::DialogWindow {
+        public:
+            OfflineActivationWindow(const juce::String& url, std::function<void(juce::File)> finished)
+                : juce::DialogWindow("Offline activation", juce::Colour::fromRGB(30, 36, 43), true),
+                  _finished(std::move(finished)) {
+                setUsingNativeTitleBar(true);
+                setResizable(false, false);
+                setContentOwned(new OfflineActivationDialog(url, _finished), false);
+                centreWithSize(440, 500);
+            }
+            void closeButtonPressed() override { _finished(juce::File()); }
+        private:
+            std::function<void(juce::File)> _finished;
+        };
+
         juce::MessageBoxOptions createAppUpdateDialogOptions(const Unlocker::AppUpdate &appUpdate,
                                                              juce::Component *associatedComponent) {
             return juce::MessageBoxOptions()
@@ -113,12 +130,27 @@ namespace inlay {
         addAndMakeVisible(_errorLabel);
         addAndMakeVisible(_primaryButton);
         addAndMakeVisible(_secondaryButton);
+        _offlineSeparator.setText("or", juce::dontSendNotification);
+        _offlineSeparator.setComponentID("inlay-offline-separator");
+        _offlineSeparator.setJustificationType(juce::Justification::centred);
+        _offlineSeparator.setColour(juce::Label::textColourId, labelColour);
+        _offlineSeparator.setInterceptsMouseClicks(false, false);
+        addChildComponent(_offlineSeparator);
+        _offlineLink.setComponentID("inlay-offline-activation");
+        _offlineLink.setColour(juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
+        _offlineLink.setColour(juce::TextButton::textColourOffId, labelColour);
+        _offlineLink.onClick = [this] { showOfflineActivation(); };
+        addChildComponent(_offlineLink);
 
         _unlocker.addChangeListener(this);
         updateContent();
     }
 
     DefaultUI::~DefaultUI() {
+        if (_offlineWindow != nullptr) {
+            _offlineWindow->exitModalState(0);
+            _offlineWindow.reset();
+        }
         stopTimer();
         _unlocker.removeChangeListener(this);
         _messageLabel.setComponentEffect(nullptr);
@@ -145,10 +177,12 @@ namespace inlay {
                                                            getPreferredLabelHeight(_errorLabel, bounds.getWidth()))
                                               : 0;
         const auto preferredButtonHeight = hasButtons ? getButtonAreaHeight(getWidth(), hasTwoButtons) : 0;
+        const auto offlineHeight = _offlineLink.isVisible() ? buttonHeight + 18 + textGap * 2 : 0;
         const auto preferredGaps = (hasError ? textGap : 0) + (hasButtons ? controlsGap : 0);
         const auto preferredGroupHeight = preferredMessageHeight
                                           + preferredErrorHeight
                                           + preferredButtonHeight
+                                          + offlineHeight
                                           + preferredGaps;
         auto group = bounds.withSizeKeepingCentre(bounds.getWidth(),
                                                   juce::jmin(bounds.getHeight(), preferredGroupHeight));
@@ -156,6 +190,7 @@ namespace inlay {
         auto availableTextHeight = juce::jmax(0,
                                               group.getHeight()
                                                   - preferredButtonHeight
+                                                  - offlineHeight
                                                   - (hasButtons ? controlsGap : 0)
                                                   - (hasError ? textGap : 0));
         const auto errorHeight = hasError ? juce::jmin(preferredErrorHeight, availableTextHeight) : 0;
@@ -188,6 +223,14 @@ namespace inlay {
             _primaryButton.setBounds(buttonArea.withSizeKeepingCentre(compactButtonWidth, buttonHeight));
         } else if (_secondaryButton.isVisible()) {
             _secondaryButton.setBounds(buttonArea.withSizeKeepingCentre(compactButtonWidth, buttonHeight));
+        }
+
+        if (_offlineLink.isVisible()) {
+            group.removeFromTop(textGap);
+            _offlineSeparator.setBounds(group.removeFromTop(18));
+            group.removeFromTop(textGap);
+            _offlineLink.setBounds(group.removeFromTop(buttonHeight).withSizeKeepingCentre(
+                juce::jmin(offlineButtonWidth, bounds.getWidth()), buttonHeight));
         }
 
         updateBackdrop(false);
@@ -277,6 +320,13 @@ namespace inlay {
 
         const auto error = _unlocker.getError();
         const auto appUpdate = _unlocker.getAppUpdate();
+        const auto activationRequired = _unlocker.getStatus() == Status::activationRequired;
+        _offlineLink.setVisible(activationRequired && _unlocker.isOfflineActivationEnabled());
+        _offlineSeparator.setVisible(_offlineLink.isVisible());
+        if (!activationRequired && _offlineWindow != nullptr) {
+            _offlineWindow->exitModalState(0);
+            _offlineWindow.reset();
+        }
 
         switch (_unlocker.getStatus()) {
             case Status::activationRequired:
@@ -320,6 +370,25 @@ namespace inlay {
 
         resized();
         repaint();
+    }
+
+    void DefaultUI::showOfflineActivation() {
+        if (_offlineWindow != nullptr) return;
+        _offlineWindow = std::make_unique<internal::OfflineActivationWindow>(
+            _unlocker.generateOfflineActivationLink(), [safeThis = juce::Component::SafePointer<DefaultUI>(this)](juce::File file) {
+                if (safeThis == nullptr || safeThis->_offlineWindow == nullptr) return;
+                auto window = juce::Component::SafePointer<internal::OfflineActivationWindow>(safeThis->_offlineWindow.get());
+                window->setVisible(false);
+                window->exitModalState(0);
+                juce::MessageManager::callAsync([safeThis, window, file] {
+                    if (safeThis == nullptr || window == nullptr || safeThis->_offlineWindow.get() != window.getComponent()) return;
+                    safeThis->_offlineWindow.reset();
+                    if (file != juce::File() && safeThis->_unlocker.getStatus() == Unlocker::Status::activationRequired)
+                        safeThis->_unlocker.loadOfflineActivationFile(file);
+                });
+            });
+        _offlineWindow->setVisible(true);
+        _offlineWindow->enterModalState(true, nullptr, false);
     }
 
     void DefaultUI::updateButtons(const juce::String &primaryText,

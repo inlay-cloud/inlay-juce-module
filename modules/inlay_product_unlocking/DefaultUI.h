@@ -11,6 +11,7 @@ namespace inlay
 
 namespace internal
 {
+class OfflineActivationWindow;
 enum class AppUpdateDialogAction
 {
     later,
@@ -65,6 +66,7 @@ public:
     void visibilityChanged() override;
 
 private:
+    friend class internal::UnlockerTests;
     void updateBackdrop (bool forceRefresh);
     void timerCallback() override;
     void changeListenerCallback (juce::ChangeBroadcaster* source) override;
@@ -74,6 +76,7 @@ private:
                         const juce::String& secondaryText = {},
                         std::function<void()> secondaryAction = {});
     void notifyAppUpdate();
+    void showOfflineActivation();
 
     Unlocker& _unlocker;
     juce::DropShadowEffect _messageShadow;
@@ -82,6 +85,9 @@ private:
     juce::Label _errorLabel;
     juce::TextButton _primaryButton;
     juce::TextButton _secondaryButton;
+    juce::Label _offlineSeparator;
+    juce::TextButton _offlineLink {"Activate offline"};
+    std::unique_ptr<internal::OfflineActivationWindow> _offlineWindow;
     juce::String _shownAppUpdateVersion;
     juce::Image _blurredBackdrop;
     juce::Component* _backdropParent = nullptr;
