@@ -45,7 +45,7 @@ Every POST request sends these headers:
 
 ## Browser authentication URL
 
-When offline activation is enabled, the QR code contains a `GET app/auth/start-offline` URL. Its `meta` query parameter contains the metadata fields listed above as Base64-encoded JSON, including the product and device identifiers. Scanning the code sends this information to the configured Inlay API endpoint from the connected device.
+When offline activation is enabled, the QR code contains a `GET appweb/auth/start-offline` URL. Its `meta` query parameter contains the metadata fields listed above as Base64-encoded JSON, including the product and device identifiers. Scanning the code sends this information to the configured Inlay API endpoint from the connected device.
 
 The module opens `GET appweb/auth/continue` in the browser with:
 

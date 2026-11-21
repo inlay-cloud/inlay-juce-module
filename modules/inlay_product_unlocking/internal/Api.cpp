@@ -153,7 +153,7 @@ juce::URL Api::makeOfflineActivationURL (const MetaData& metaData) const
         juce::JSON::FormatOptions{}.withSpacing (juce::JSON::Spacing::none)
                                    .withEncoding (juce::JSON::Encoding::utf8));
     const auto encoded = juce::Base64::toBase64 (json.toRawUTF8(), json.getNumBytesAsUTF8());
-    return juce::URL (makeApiURL (_baseURL, "app/auth/start-offline"))
+    return juce::URL (makeApiURL (_baseURL, "appweb/auth/start-offline"))
         .withParameter ("meta", encoded);
 }
 

@@ -141,7 +141,7 @@ namespace inlay::internal {
 
         void runOfflineQrTests() {
             beginTest("Offline QR renders a quiet zone and rejects oversized URLs");
-            const auto image = makeOfflineActivationQrImage("https://example.com/app/auth/start-offline?meta=dGVzdA%3D%3D");
+            const auto image = makeOfflineActivationQrImage("https://example.com/appweb/auth/start-offline?meta=dGVzdA%3D%3D");
             expect(image.isValid());
             expectEquals(image.getWidth(), image.getHeight());
             expect(image.getPixelAt(0, 0) == juce::Colours::white);
@@ -304,14 +304,14 @@ namespace inlay::internal {
             config.offlineActivationEnabled = true;
             Unlocker enabled(config);
             expect(enabled.isOfflineActivationEnabled());
-            expect(enabled.generateOfflineActivationLink().startsWith("https://api.inlay.cloud/app/auth/start-offline?meta="));
+            expect(enabled.generateOfflineActivationLink().startsWith("https://api.inlay.cloud/appweb/auth/start-offline?meta="));
             expect(enabled.getStatus() == Unlocker::Status::undefined);
 
             beginTest("Offline URL: metadata round-trips through query encoding");
             Api::MetaData meta{"1.0.0", "device-2", "test-os", "my-product-id", "1.2.3", "Café ÿa¾", true, "test-sdk", "instance-1"};
             Api api("http://127.0.0.1:9876/", {}, {}, {});
             const auto link = api.makeOfflineActivationURL(meta).toString(true);
-            expect(link.startsWith("http://127.0.0.1:9876/app/auth/start-offline?meta="));
+            expect(link.startsWith("http://127.0.0.1:9876/appweb/auth/start-offline?meta="));
             const auto encoded = link.fromFirstOccurrenceOf("?meta=", false, false);
             expect(!encoded.containsAnyOf("+/="));
             juce::MemoryOutputStream decoded;
