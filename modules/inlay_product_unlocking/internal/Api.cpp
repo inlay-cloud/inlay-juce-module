@@ -147,6 +147,16 @@ Api::Api (juce::String baseURLToUse,
 {
 }
 
+juce::URL Api::makeOfflineActivationURL (const MetaData& metaData) const
+{
+    const auto json = juce::JSON::toString (makeMetaDataVar (metaData),
+        juce::JSON::FormatOptions{}.withSpacing (juce::JSON::Spacing::none)
+                                   .withEncoding (juce::JSON::Encoding::utf8));
+    const auto encoded = juce::Base64::toBase64 (json.toRawUTF8(), json.getNumBytesAsUTF8());
+    return juce::URL (makeApiURL (_baseURL, "app/auth/start-offline"))
+        .withParameter ("meta", encoded);
+}
+
 juce::URL Api::makeContinueAuthURL (const juce::String& activationToken, const juce::String& redirectURL) const
 {
     return juce::URL (makeApiURL (_baseURL, "appweb/auth/continue"))

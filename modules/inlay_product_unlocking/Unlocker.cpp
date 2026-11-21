@@ -23,6 +23,14 @@ namespace inlay {
         return _impl->isLocked();
     }
 
+    bool Unlocker::isOfflineActivationEnabled() const {
+        return _impl->isOfflineActivationEnabled();
+    }
+
+    juce::String Unlocker::generateOfflineActivationLink() const {
+        return _impl->generateOfflineActivationLink();
+    }
+
     juce::String Unlocker::getError() const {
         return _impl->getError();
     }

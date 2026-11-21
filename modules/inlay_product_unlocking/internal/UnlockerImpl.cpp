@@ -215,7 +215,8 @@ namespace inlay::internal {
                        getInlayDirPath(config.productId),
                        config.apiURL.isNotEmpty() ? config.apiURL : defaultApiBaseURL,
                        makeDefaultBrowser(),
-                       {}) {
+                       {},
+                       config.offlineActivationEnabled) {
     }
 
     UnlockerImpl::UnlockerImpl(juce::ChangeBroadcaster &changeBroadcasterToUse,
@@ -236,13 +237,15 @@ namespace inlay::internal {
                                const juce::File &inlayDirToUse,
                                const juce::String &apiURLToUse,
                                std::unique_ptr<Browser> browserToUse,
-                               const juce::String &deviceIDToUse)
+                               const juce::String &deviceIDToUse,
+                               bool offlineActivationEnabledToUse)
         : juce::Thread(workerThreadName),
           _changeBroadcaster(changeBroadcasterToUse),
           _instanceID(juce::Uuid().toString()),
           _productId(productIdToUse),
           _publicKey(publicKeyToUse),
           _deviceId(deviceIDToUse.isNotEmpty() ? deviceIDToUse : juce::SystemStats::getUniqueDeviceID()),
+          _offlineActivationEnabled(offlineActivationEnabledToUse),
           _inlayDir(inlayDirToUse),
           _idTokenFile(_inlayDir.getChildFile("id-token")),
           _accessTokenFile(_inlayDir.getChildFile("access-token")),
@@ -286,6 +289,14 @@ namespace inlay::internal {
 
     bool UnlockerImpl::isLocked() const {
         return _isLocked.load(std::memory_order_relaxed);
+    }
+
+    bool UnlockerImpl::isOfflineActivationEnabled() const {
+        return _offlineActivationEnabled;
+    }
+
+    juce::String UnlockerImpl::generateOfflineActivationLink() const {
+        return _offlineActivationEnabled ? _api->makeOfflineActivationURL(getMeta()).toString(true) : juce::String{};
     }
 
     juce::String UnlockerImpl::getError() const {

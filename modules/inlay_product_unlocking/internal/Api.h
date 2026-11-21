@@ -84,6 +84,7 @@ public:
          juce::String instanceIdToUse);
 
     juce::URL makeContinueAuthURL (const juce::String& activationToken, const juce::String& redirectURL) const;
+    juce::URL makeOfflineActivationURL (const MetaData& metaData) const;
     Result<StartAuthResponse> startAuth (const StartAuthRequest& request) const;
     Result<AuthResponse> completeAuth (const CompleteAuthRequest& request) const;
     Result<AuthResponse> requestAccess (const AccessRequest& request) const;

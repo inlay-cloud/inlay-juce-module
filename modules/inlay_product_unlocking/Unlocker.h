@@ -53,6 +53,9 @@ namespace inlay {
 
             /** Optional API base URL override. */
             juce::String apiURL;
+
+            /** Enables offline activation. */
+            bool offlineActivationEnabled = false;
         };
 
         /** Information about an available application update.
@@ -90,6 +93,12 @@ namespace inlay {
             This method is realtime-safe and may be called from audio processing threads.
         */
         bool isLocked() const;
+
+        /** Returns whether offline activation is enabled. */
+        bool isOfflineActivationEnabled() const;
+
+        /** Returns the offline activation URL, or an empty string when disabled. */
+        juce::String generateOfflineActivationLink() const;
 
         /** Returns the last user-facing error message, or an empty string if none is available. */
         juce::String getError() const;

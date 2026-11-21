@@ -122,9 +122,46 @@ namespace inlay::internal {
             runAppUpdateTests();
             runRequestPrivacyTests();
             runDefaultUITests();
+            runOfflineURLTests();
         }
 
     private:
+        void runOfflineURLTests() {
+            beginTest("Offline URL: configuration is opt-in");
+            Unlocker legacy("product", {});
+            Unlocker::Config config;
+            config.productId = "product";
+            Unlocker disabled(config);
+            expect(!legacy.isOfflineActivationEnabled());
+            expect(!disabled.isOfflineActivationEnabled());
+            expect(disabled.generateOfflineActivationLink().isEmpty());
+            config.offlineActivationEnabled = true;
+            Unlocker enabled(config);
+            expect(enabled.isOfflineActivationEnabled());
+            expect(enabled.generateOfflineActivationLink().startsWith("https://api.inlay.cloud/app/auth/start-offline?meta="));
+            expect(enabled.getStatus() == Unlocker::Status::undefined);
+
+            beginTest("Offline URL: metadata round-trips through query encoding");
+            Api::MetaData meta{"1.0.0", "device-2", "test-os", "my-product-id", "1.2.3", "Café ÿa¾", true, "test-sdk", "instance-1"};
+            Api api("http://127.0.0.1:9876/", {}, {}, {});
+            const auto link = api.makeOfflineActivationURL(meta).toString(true);
+            expect(link.startsWith("http://127.0.0.1:9876/app/auth/start-offline?meta="));
+            const auto encoded = link.fromFirstOccurrenceOf("?meta=", false, false);
+            expect(!encoded.containsAnyOf("+/="));
+            juce::MemoryOutputStream decoded;
+            expect(juce::Base64::convertFromBase64(decoded, juce::URL::removeEscapeChars(encoded)));
+            const auto expected = juce::JSON::toString(Api::makeMetaDataVar(meta), juce::JSON::FormatOptions{}.withSpacing(juce::JSON::Spacing::none).withEncoding(juce::JSON::Encoding::utf8));
+            expectEquals(decoded.toUTF8(), expected);
+            juce::ChangeBroadcaster broadcaster;
+            UnlockerImpl injected(broadcaster, "my-product-id", {}, juce::File::getCurrentWorkingDirectory(),
+                                  "http://127.0.0.1:9876/", std::make_unique<RecordingBrowser>(), "device-2", true);
+            const auto injectedURL = injected.generateOfflineActivationLink();
+            juce::MemoryOutputStream injectedMeta;
+            expect(juce::Base64::convertFromBase64(injectedMeta, juce::URL::removeEscapeChars(
+                injectedURL.fromFirstOccurrenceOf("?meta=", false, false))));
+            expectEquals(juce::JSON::parse(injectedMeta.toUTF8()).getProperty("deviceId", {}).toString(), juce::String("device-2"));
+        }
+
         class RecordingBrowser final : public Browser {
         public:
             void openURL(juce::URL url) override {

@@ -35,6 +35,10 @@ namespace inlay::internal {
 
         bool isLocked() const;
 
+        bool isOfflineActivationEnabled() const;
+
+        juce::String generateOfflineActivationLink() const;
+
         juce::String getError() const;
 
         juce::String getCurrentUser() const;
@@ -77,7 +81,8 @@ namespace inlay::internal {
                      const juce::File &inlayDirToUse,
                      const juce::String &apiURLToUse,
                      std::unique_ptr<Browser> browserToUse,
-                     const juce::String &deviceIDToUse   = {});
+                     const juce::String &deviceIDToUse   = {},
+                     bool offlineActivationEnabledToUse = false);
 
         enum class WorkerTask {
             none,
@@ -168,6 +173,7 @@ namespace inlay::internal {
         const juce::String _productId;
         const juce::String _publicKey;
         const juce::String _deviceId;
+        const bool _offlineActivationEnabled;
 
         juce::File _inlayDir;
         juce::File _idTokenFile;
