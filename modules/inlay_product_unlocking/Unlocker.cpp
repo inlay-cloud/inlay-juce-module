@@ -51,6 +51,10 @@ namespace inlay {
         _impl->startActivation();
     }
 
+    void Unlocker::loadOfflineActivationFile(const juce::File& file) {
+        _impl->loadOfflineActivationFile(file);
+    }
+
     void Unlocker::retryUnlocking() {
         _impl->retryUnlocking();
     }

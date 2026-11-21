@@ -123,6 +123,9 @@ namespace inlay {
         */
         void startActivation();
 
+        /** Starts importing an offline activation file asynchronously. */
+        void loadOfflineActivationFile(const juce::File& file);
+
         /** Retries unlocking after an unlock operation has reported an error. */
         void retryUnlocking();
 

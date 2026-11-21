@@ -123,9 +123,105 @@ namespace inlay::internal {
             runRequestPrivacyTests();
             runDefaultUITests();
             runOfflineURLTests();
+            runOfflineImportTests();
         }
 
     private:
+        void runOfflineImportTests() {
+            beginTest("Offline import validates and saves a signed token");
+            juce::RSAKey publicKey, privateKey;
+            const int seeds[] {11, 29, 37, 53};
+            juce::RSAKey::createKeyPair(publicKey, privateKey, 512, seeds, juce::numElementsInArray(seeds));
+            const auto now = juce::Time::currentTimeMillis() / 1000;
+            const auto token = makeSignedAccessToken("{\"p\":\"my-product-id\",\"d\":\"device-2\",\"i\":"
+                + juce::String(now - 60) + ",\"e\":" + juce::String(now + 3600)
+                + ",\"u\":\"user@example.com\",\"r\":-1}", privateKey, publicKey.toString());
+            const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile(juce::Uuid().toString());
+            expect(root.createDirectory().wasOk());
+            const auto source = root.getChildFile("activation.json");
+            auto object = juce::DynamicObject::Ptr(new juce::DynamicObject());
+            object->setProperty("idToken", "identity-fixture");
+            object->setProperty("accessToken", token);
+            expect(source.replaceWithText(juce::JSON::toString(juce::var(object.get()))));
+            juce::ChangeBroadcaster broadcaster;
+            UnlockerImpl unlocker(broadcaster, "my-product-id", publicKey.toString(), root.getChildFile("state"),
+                                  "http://127.0.0.1:1", std::make_unique<RecordingBrowser>(), "device-2", true);
+            unlocker.setStatus(Unlocker::Status::activationRequired);
+            expect(unlocker.prepareOfflineActivation(source));
+            const auto result = unlocker.runTask(UnlockerImpl::WorkerTask::loadOfflineActivation);
+            unlocker.handleTaskResult(result);
+            expect(unlocker.getStatus() == Unlocker::Status::unlocked);
+            expectEquals(unlocker.getCurrentUser(), juce::String("user@example.com"));
+            expectEquals(root.getChildFile("state/id-token").loadFileAsString(), juce::String("identity-fixture"));
+            expectEquals(root.getChildFile("state/access-token").loadFileAsString(), token);
+            beginTest("Offline import survives local startup");
+            UnlockerImpl restarted(broadcaster, "my-product-id", publicKey.toString(), root.getChildFile("state"),
+                                   "http://127.0.0.1:1", std::make_unique<RecordingBrowser>(), "device-2", true);
+            restarted.handleTaskResult(restarted.runStartupTask());
+            expect(restarted.getStatus() == Unlocker::Status::unlocked);
+            expectEquals(restarted.getCurrentUser(), juce::String("user@example.com"));
+            beginTest("Offline import saves invalid tokens and reports validation failure");
+            unlocker.setStatus(Unlocker::Status::activationRequired);
+            expect(source.replaceWithText("{\"idToken\":\"x\",\"accessToken\":\"bad\"}"));
+            expect(unlocker.prepareOfflineActivation(source));
+            unlocker.handleTaskResult(unlocker.runOfflineActivationTask());
+            expect(unlocker.getStatus() == Unlocker::Status::activationRequired);
+            expect(unlocker.getError().isNotEmpty());
+            expectEquals(root.getChildFile("state/access-token").loadFileAsString(), juce::String("bad"));
+            beginTest("Offline import rejects malformed files");
+            for (const auto* invalid : {"{}", "{\"idToken\":\"a\",\"accessToken\":12}"}) {
+                unlocker.setStatus(Unlocker::Status::activationRequired);
+                expect(source.replaceWithText(invalid));
+                expect(unlocker.prepareOfflineActivation(source));
+                unlocker.handleTaskResult(unlocker.runOfflineActivationTask());
+                expect(unlocker.getStatus() == Unlocker::Status::activationRequired);
+                expectEquals(root.getChildFile("state/access-token").loadFileAsString(), juce::String("bad"));
+            }
+            beginTest("Offline import is rejected when disabled or unlocking");
+            UnlockerImpl disabled(broadcaster, "my-product-id", publicKey.toString(), root.getChildFile("state"),
+                                  "http://127.0.0.1:1", std::make_unique<RecordingBrowser>(), "device-2", false);
+            disabled.setStatus(Unlocker::Status::activationRequired);
+            expect(!disabled.prepareOfflineActivation(source));
+            unlocker.setStatus(Unlocker::Status::unlocking);
+            expect(!unlocker.prepareOfflineActivation(source));
+            beginTest("Offline import supersedes online activation and logout cancels it");
+            unlocker.setStatus(Unlocker::Status::activationRequired);
+            unlocker._state.currentTask = UnlockerImpl::WorkerTask::startActivation;
+            expect(unlocker.prepareOfflineActivation(source));
+            expect(unlocker._state.breakCurrentTask.load());
+            expect(unlocker._state.pendingTask == UnlockerImpl::WorkerTask::loadOfflineActivation);
+            unlocker.handleTaskResult(UnlockerImpl::makeTaskResult(Unlocker::Status::unlocked));
+            expect(unlocker.getStatus() == Unlocker::Status::unlocking);
+            expect(unlocker._state.pendingTask == UnlockerImpl::WorkerTask::loadOfflineActivation);
+            unlocker._state.currentTask = UnlockerImpl::WorkerTask::loadOfflineActivation;
+            unlocker.applyLogoutState();
+            unlocker.handleTaskResult(UnlockerImpl::makeTaskResult(Unlocker::Status::unlocked));
+            expect(unlocker.getStatus() == Unlocker::Status::activationRequired);
+            expect(!root.getChildFile("state/access-token").existsAsFile());
+            beginTest("Offline import reports storage failures");
+            expect(source.replaceWithText(juce::JSON::toString(juce::var(object.get()))));
+            const auto blockedDir = root.getChildFile("blocked");
+            expect(blockedDir.replaceWithText("file"));
+            UnlockerImpl blocked(broadcaster, "my-product-id", publicKey.toString(), blockedDir,
+                                 "http://127.0.0.1:1", std::make_unique<RecordingBrowser>(), "device-2", true);
+            blocked.setStatus(Unlocker::Status::activationRequired);
+            expect(blocked.prepareOfflineActivation(source));
+            blocked.handleTaskResult(blocked.runOfflineActivationTask());
+            expect(blocked.getStatus() == Unlocker::Status::activationRequired);
+            expect(blocked.getError().isNotEmpty());
+            beginTest("Offline import runs on the worker");
+            UnlockerImpl asyncUnlocker(broadcaster, "my-product-id", publicKey.toString(), root.getChildFile("async"),
+                                       "http://127.0.0.1:1", std::make_unique<RecordingBrowser>(), "device-2", true);
+            asyncUnlocker.setStatus(Unlocker::Status::activationRequired);
+            asyncUnlocker.loadOfflineActivationFile(source);
+            const auto deadline = juce::Time::getMillisecondCounter() + 5000;
+            while (asyncUnlocker.getStatus() == Unlocker::Status::unlocking
+                   && juce::Time::getMillisecondCounter() < deadline)
+                juce::Thread::sleep(10);
+            expect(asyncUnlocker.getStatus() == Unlocker::Status::unlocked);
+            root.deleteRecursively();
+        }
+
         void runOfflineURLTests() {
             beginTest("Offline URL: configuration is opt-in");
             Unlocker legacy("product", {});

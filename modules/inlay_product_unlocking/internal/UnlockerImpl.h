@@ -49,6 +49,8 @@ namespace inlay::internal {
 
         void startActivation();
 
+        void loadOfflineActivationFile(const juce::File& file);
+
         void retryUnlocking();
 
         void logout();
@@ -89,6 +91,7 @@ namespace inlay::internal {
             startup,
             startupWithDelay,
             startActivation,
+            loadOfflineActivation,
             refreshAccessWithDelay,
         };
 
@@ -101,6 +104,7 @@ namespace inlay::internal {
 
             WorkerTask pendingTask = WorkerTask::none;
             WorkerTask currentTask = WorkerTask::none;
+            juce::File offlineActivationFile;
             std::atomic_bool breakCurrentTask { false };
         };
 
@@ -136,6 +140,8 @@ namespace inlay::internal {
 
         TaskResult runStartActivationTask();
 
+        TaskResult runOfflineActivationTask();
+
         TaskResult runRefreshAccessWithDelayTask();
 
         void handleAsyncUpdate() override;
@@ -144,6 +150,8 @@ namespace inlay::internal {
         juce::Result ensureInlayDirExists() const;
 
         bool prepareStartActivation();
+
+        bool prepareOfflineActivation(const juce::File& file);
 
         bool prepareRetryUnlocking();
 

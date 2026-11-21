@@ -52,7 +52,7 @@ namespace inlay::internal {
     }
 
     void AuthCallbackListener::close() {
-
+        _socket.close();
     }
 
     AuthCallbackListener::AuthCallbackListener(const juce::String &allowedRedirectUrlPrefix):

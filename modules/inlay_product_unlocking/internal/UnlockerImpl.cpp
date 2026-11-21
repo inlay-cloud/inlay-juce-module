@@ -53,6 +53,29 @@ namespace inlay::internal {
             return propertyValue;
         }
 
+        struct ParsedActivationFile {
+            juce::String idToken;
+            juce::String accessToken;
+        };
+
+        std::optional<ParsedActivationFile> readOfflineActivationFile(const juce::File& file) {
+            auto stream = file.createInputStream();
+            if (stream == nullptr)
+                return std::nullopt;
+
+            const auto data = juce::JSON::parse(stream->readEntireStreamAsString());
+            const auto* object = data.getDynamicObject();
+            if (stream->getStatus().failed() || object == nullptr
+                || !object->getProperty("idToken").isString() || !object->getProperty("accessToken").isString())
+                return std::nullopt;
+
+            ParsedActivationFile result{object->getProperty("idToken").toString(),
+                                        object->getProperty("accessToken").toString()};
+            if (result.idToken.isEmpty() || result.accessToken.isEmpty())
+                return std::nullopt;
+            return result;
+        }
+
         std::optional<juce::int64> readInt64Property(const juce::DynamicObject &object,
                                                      const juce::Identifier &propertyName) {
             if (!object.hasProperty(propertyName))
@@ -195,6 +218,7 @@ namespace inlay::internal {
             }
             return apiUrl.replaceFirstOccurrenceOf("https://api", "https://app", false);
         }
+
     } // namespace
 
     UnlockerImpl::UnlockerImpl(juce::ChangeBroadcaster &changeBroadcasterToUse,
@@ -425,6 +449,13 @@ namespace inlay::internal {
         _wakeEvent.signal();
     }
 
+    void UnlockerImpl::loadOfflineActivationFile(const juce::File& file) {
+        if (!prepareOfflineActivation(file)) return;
+        startWorkerIfNeeded();
+        triggerAsyncUpdate();
+        _wakeEvent.signal();
+    }
+
     void UnlockerImpl::retryUnlocking() {
         juce::Logger::writeToLog("UnlockerImpl::retryUnlocking()");
 
@@ -502,6 +533,8 @@ namespace inlay::internal {
                 return runStartupWithDelayTask();
             case WorkerTask::startActivation:
                 return runStartActivationTask();
+            case WorkerTask::loadOfflineActivation:
+                return runOfflineActivationTask();
             case WorkerTask::refreshAccessWithDelay:
                 return runRefreshAccessWithDelayTask();
             case WorkerTask::none:
@@ -690,6 +723,39 @@ namespace inlay::internal {
             return makeTaskResult();
 
         return runStartupTask();
+    }
+
+    UnlockerImpl::TaskResult UnlockerImpl::runOfflineActivationTask() {
+        const auto fail = [](const juce::String& message) {
+            return makeTaskResult(Unlocker::Status::activationRequired, message);
+        };
+        juce::File file;
+        {
+            const juce::ScopedLock lock(_stateCriticalSection);
+            file = _state.offlineActivationFile;
+        }
+        const auto activationFile = readOfflineActivationFile(file);
+        if (!activationFile.has_value())
+            return fail("Could not read the activation file or its tokens.");
+        const auto validatedAccessToken = _tokenValidator.validateAccessToken(activationFile->accessToken);
+        if (ensureInlayDirExists().failed())
+            return fail("Could not save the activation. Check that the Inlay storage directory is writable.");
+        {
+            const juce::ScopedLock lock(_stateCriticalSection);
+            if (_state.breakCurrentTask.load()) return makeTaskResult();
+            if (!_accessTokenFile.replaceWithText(activationFile->accessToken)
+                || !_idTokenFile.replaceWithText(activationFile->idToken)) {
+                _accessTokenFile.deleteFile();
+                _idTokenFile.deleteFile();
+                return fail("Could not save the activation. Check that the Inlay storage directory is writable.");
+            }
+            _idToken = activationFile->idToken;
+            _state.validatedAccessToken = validatedAccessToken;
+        }
+        if (!validatedAccessToken.has_value())
+            return fail("This activation file is invalid or has expired for this computer.");
+        
+        return makeTaskResult(Unlocker::Status::unlocked);
     }
 
     UnlockerImpl::TaskResult UnlockerImpl::runStartActivationTask() {
@@ -897,6 +963,17 @@ namespace inlay::internal {
         return true;
     }
 
+    bool UnlockerImpl::prepareOfflineActivation(const juce::File& file) {
+        const juce::ScopedLock lock(_stateCriticalSection);
+        if (!_offlineActivationEnabled || _state.status != Unlocker::Status::activationRequired) return false;
+        _state.errorMessage.clear();
+        setStatus(Unlocker::Status::unlocking);
+        _state.breakCurrentTask.store(_state.currentTask != WorkerTask::none);
+        _state.offlineActivationFile = file;
+        _state.pendingTask = WorkerTask::loadOfflineActivation;
+        return true;
+    }
+
     bool UnlockerImpl::prepareRetryUnlocking() {
         const juce::ScopedLock stateLock(_stateCriticalSection);
 
@@ -944,10 +1021,10 @@ namespace inlay::internal {
             _state.breakCurrentTask.store(_state.currentTask != WorkerTask::none);
 
             _state.pendingTask = WorkerTask::none;
+            _state.offlineActivationFile = juce::File();
+            _idTokenFile.deleteFile();
+            _accessTokenFile.deleteFile();
         }
-
-        _idTokenFile.deleteFile();
-        _accessTokenFile.deleteFile();
     }
 
     void UnlockerImpl::startWorkerIfNeeded() {
