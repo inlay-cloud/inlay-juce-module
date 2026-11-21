@@ -21,6 +21,9 @@ public:
 
         juce::String toErrMsg() const
         {
+            if (statusCode == 0)
+                return "Check your internet connection";
+
             auto message = "Status: " + juce::String (statusCode);
             if (nokPayload.isNotEmpty())
                 message += ", Body: " + nokPayload;
