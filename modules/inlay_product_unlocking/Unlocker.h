@@ -12,6 +12,25 @@ namespace inlay::internal {
 }
 
 namespace inlay {
+    enum class LicenseType {
+        undefined = 0,
+        perpetual = 1,
+        term = 2,
+        trial = 3
+    };
+
+    /** License and token information from the most recently granted access. */
+    struct AccessInfo {
+        juce::String userEmail;
+        juce::String licenseID;
+        LicenseType licenseType = LicenseType::undefined;
+        std::optional<juce::Time> licenseExpiresAt;
+        juce::Time expiresAt;      /**< Expiration of the current access token. */
+        juce::Time refreshUntil;   /**< Latest scheduled refresh time, or Time() when disabled. */
+        juce::Time grantedAt;      /**< Issue time of the current access token. */
+        bool lastRefreshFailed = false;
+    };
+
     /** Controls Inlay licensing for a product.
 
         Unlocker owns the activation and unlock state for one product. Construct it
@@ -21,7 +40,9 @@ namespace inlay {
     */
     class Unlocker : public juce::ChangeBroadcaster {
     public:
-        /** Current licensing state.
+        using AccessInfo = inlay::AccessInfo;
+
+        /** Current unlocker status.
 
             Use getStatus() or listen for ChangeBroadcaster updates to decide
             whether to show activation UI, wait for an unlock operation, or enable
@@ -106,6 +127,9 @@ namespace inlay {
 
         /** Returns the email address associated with the validated license, if available. */
         juce::String getCurrentUser() const;
+
+        /** Returns a snapshot while unlocked. UI listeners may reread it on each change message. */
+        std::optional<AccessInfo> getAccessInfo() const;
 
         /** Returns the currently visible app update, if one is available and not skipped. */
         std::optional<AppUpdate> getAppUpdate() const;

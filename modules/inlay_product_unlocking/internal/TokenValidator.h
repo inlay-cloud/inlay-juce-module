@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../Unlocker.h"
+
 #include <limits>
 #include <optional>
 
@@ -8,26 +10,49 @@
 namespace inlay::internal {
     class UnlockerTests;
 
+    inline constexpr int maxRefreshDelayMs = 10000;
+
     struct AccessToken {
+        static constexpr juce::int64 millisecondsPerDay = 24LL * 3600 * 1000;
+
         juce::String productId;
         juce::String deviceId;
         juce::String userEmail;
-        juce::int64 issuedAt = 0;
-        juce::int64 expiresAt = 0;
+        juce::String licenseID;
+        LicenseType licenseType = LicenseType::undefined;
+        std::optional<juce::Time> licenseExpiresAt;
+        juce::Time issuedAt;
+        juce::Time expiresAt;
         juce::int64 refreshIntervalDays = 1;
 
-        juce::int64 getAgeMs() const { return juce::Time::currentTimeMillis() - issuedAt; }
+        bool hasSameGrantAs(const AccessToken& other) const {
+            return issuedAt == other.issuedAt && expiresAt == other.expiresAt
+                && refreshIntervalDays == other.refreshIntervalDays && userEmail == other.userEmail
+                && licenseID == other.licenseID && licenseType == other.licenseType
+                && licenseExpiresAt == other.licenseExpiresAt;
+        }
+
+        juce::Time getRefreshUntil() const {
+            if (refreshIntervalDays == -1)
+                return {};
+
+            const auto issuedMs = issuedAt.toMilliseconds();
+            constexpr auto maxMs = std::numeric_limits<juce::int64>::max();
+            if (issuedMs > maxMs - maxRefreshDelayMs
+                || refreshIntervalDays > (maxMs - maxRefreshDelayMs - issuedMs) / millisecondsPerDay)
+                return juce::Time(maxMs);
+
+            return juce::Time(issuedMs + refreshIntervalDays * millisecondsPerDay + maxRefreshDelayMs);
+        }
 
         bool shouldRefresh() const {
-            constexpr juce::int64 millisecondsPerDay = 24LL * 3600 * 1000;
-
             if (refreshIntervalDays == -1)
                 return false;
 
             if (refreshIntervalDays > std::numeric_limits<juce::int64>::max() / millisecondsPerDay)
                 return false;
 
-            return getAgeMs() > refreshIntervalDays * millisecondsPerDay;
+            return juce::Time::currentTimeMillis() - issuedAt.toMilliseconds() > refreshIntervalDays * millisecondsPerDay;
         }
     };
 

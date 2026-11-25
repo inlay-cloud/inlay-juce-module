@@ -227,9 +227,7 @@ namespace inlay::internal {
         : UnlockerImpl(changeBroadcasterToUse,
                        productIdToUse,
                        publicKeyToUse,
-                       getInlayDirPath(productIdToUse),
-                       {},
-                       makeDefaultBrowser()) {
+                       getInlayDirPath(productIdToUse)) {
     }
 
     UnlockerImpl::UnlockerImpl(juce::ChangeBroadcaster &changeBroadcasterToUse, Unlocker::Config config)
@@ -336,6 +334,16 @@ namespace inlay::internal {
         return _state.validatedAccessToken->userEmail;
     }
 
+    std::optional<AccessInfo> UnlockerImpl::getAccessInfo() const {
+        const juce::ScopedLock lock(_stateCriticalSection);
+        if (_state.status != Unlocker::Status::unlocked || !_state.validatedAccessToken)
+            return std::nullopt;
+
+        const auto& token = *_state.validatedAccessToken;
+        return AccessInfo{token.userEmail, token.licenseID, token.licenseType, token.licenseExpiresAt,
+                          token.expiresAt, token.getRefreshUntil(), token.issuedAt, _state.lastRefreshFailed};
+    }
+
     std::optional<Unlocker::AppUpdate> UnlockerImpl::getAppUpdate() const {
         const juce::ScopedLock lock(_stateCriticalSection);
         return getVisibleAppUpdate(_state.appUpdate, _state.skippedAppUpdateVersion);
@@ -366,6 +374,12 @@ namespace inlay::internal {
         result.newErrorMessage = std::move(newErrorMessage);
         result.newPendingTask = newPendingTask;
 
+        return result;
+    }
+
+    UnlockerImpl::TaskResult UnlockerImpl::makeGrantedResult(const AccessToken &token, WorkerTask next) {
+        auto result = makeTaskResult(Unlocker::Status::unlocked, {}, next);
+        result.grantedToken = token;
         return result;
     }
 
@@ -560,7 +574,18 @@ namespace inlay::internal {
                 return;
             }
 
+            if (res.grantedToken) {
+                _state.validatedAccessToken = res.grantedToken;
+                _state.lastRefreshFailed = false;
+            } else if (res.refreshFailed && !_state.lastRefreshFailed) {
+                _state.lastRefreshFailed = true;
+                shouldTriggerUpdate = true;
+            }
+
             if (res.newStatus.has_value()) {
+                if (*res.newStatus != Unlocker::Status::unlocked)
+                    _state.validatedAccessToken.reset();
+
                 const auto previousStatus = _state.status;
                 setStatus(res.newStatus.value());
                 shouldTriggerUpdate = true;
@@ -634,31 +659,25 @@ namespace inlay::internal {
 
         const auto appUpdate = readAppUpdateFile(_appUpdateFile);
         const auto skippedVersion = readSkippedAppUpdateVersionFile(_skippedAppUpdateFile);
+        const auto idToken = _idTokenFile.loadFileAsString();
         {
             const juce::ScopedLock lock(_stateCriticalSection);
+            if (taskShouldExit()) return makeTaskResult();
+            _idToken = idToken;
             _state.appUpdate = appUpdate;
             _state.skippedAppUpdateVersion = skippedVersion;
         }
 
-        _idToken = _idTokenFile.loadFileAsString();
-        if (_idToken.isEmpty()) {
+        if (idToken.isEmpty()) {
             return makeTaskResult(Unlocker::Status::activationRequired);
         }
 
         const auto accessToken = _accessTokenFile.loadFileAsString();
         if (!accessToken.isEmpty()) {
             const auto validatedAccessToken = _tokenValidator.validateAccessToken(accessToken);
-            {
-                const juce::ScopedLock lock(_stateCriticalSection);
-                _state.validatedAccessToken = validatedAccessToken;
-            }
-
-            if (validatedAccessToken.has_value()) {
-                return makeTaskResult(Unlocker::Status::unlocked,
-                                      {},
-                                      _state.validatedAccessToken->shouldRefresh()
-                                          ? WorkerTask::refreshAccessWithDelay
-                                          : WorkerTask::none);
+            if (validatedAccessToken) {
+                return makeGrantedResult(*validatedAccessToken, validatedAccessToken->shouldRefresh()
+                                            ? WorkerTask::refreshAccessWithDelay : WorkerTask::none);
             }
         }
 
@@ -672,15 +691,14 @@ namespace inlay::internal {
 
         if (taskShouldExit()) return makeTaskResult();
 
-        const auto accessResp = _api->requestAccess(makeAccessRequest(_idToken, getMeta()));
+        const auto accessResp = _api->requestAccess(makeAccessRequest(idToken, getMeta()));
+        const juce::ScopedLock lock(_stateCriticalSection);
+        if (taskShouldExit()) return makeTaskResult();
+
         if (accessResp.statusCode == 422) {
             _idTokenFile.deleteFile();
             _accessTokenFile.deleteFile();
-            {
-                const juce::ScopedLock lock(_stateCriticalSection);
-                _idToken.clear();
-                _state.validatedAccessToken.reset();;
-            }
+            _idToken.clear();
 
             return makeTaskResult(Unlocker::Status::activationRequired);
         }
@@ -692,8 +710,6 @@ namespace inlay::internal {
             return makeTaskError("Failed to unlock. Internal error");
         }
 
-        if (taskShouldExit()) return makeTaskResult();
-
         if (const auto result = ensureInlayDirExists(); result.failed()) {
             return makeTaskError("Failed to prepare local storage. " + result.getErrorMessage());
         }
@@ -701,18 +717,13 @@ namespace inlay::internal {
         _accessTokenFile.replaceWithText(accessResp.okPayload->accessToken);
 
         const auto validatedAccessToken = _tokenValidator.validateAccessToken(accessResp.okPayload->accessToken);
-        {
-            const juce::ScopedLock lock(_stateCriticalSection);
-            _state.validatedAccessToken = validatedAccessToken;
-        }
-
         if (!validatedAccessToken.has_value()) {
             return makeTaskError("Internal error. Code: VFASAZ");
         }
 
         saveAppUpdateFromResponse(accessResp.okPayload->appUpdate);
 
-        return makeTaskResult(Unlocker::Status::unlocked);
+        return makeGrantedResult(*validatedAccessToken);
     }
 
     UnlockerImpl::TaskResult UnlockerImpl::runStartupWithDelayTask() {
@@ -750,12 +761,11 @@ namespace inlay::internal {
                 return fail("Could not save the activation. Check that the Inlay storage directory is writable.");
             }
             _idToken = activationFile->idToken;
-            _state.validatedAccessToken = validatedAccessToken;
         }
         if (!validatedAccessToken.has_value())
             return fail("This activation file is invalid or has expired for this computer.");
         
-        return makeTaskResult(Unlocker::Status::unlocked);
+        return makeGrantedResult(*validatedAccessToken);
     }
 
     UnlockerImpl::TaskResult UnlockerImpl::runStartActivationTask() {
@@ -810,6 +820,7 @@ namespace inlay::internal {
                                   "Failed to complete activation. Internal error");
         }
 
+        const juce::ScopedLock lock(_stateCriticalSection);
         if (taskShouldExit()) return makeTaskResult();
 
         _idToken = accessResp.okPayload->idToken;
@@ -828,110 +839,84 @@ namespace inlay::internal {
             return makeTaskError("Failed to complete activation. Unable to save a file");
         }
         const auto validatedAccessToken = _tokenValidator.validateAccessToken(accessToken);
-        {
-            const juce::ScopedLock lock(_stateCriticalSection);
-            _state.validatedAccessToken = validatedAccessToken;
-        }
-
         if (!validatedAccessToken.has_value()) {
             return makeTaskError("Internal error. Code: VFASAN");
         }
 
         saveAppUpdateFromResponse(accessResp.okPayload->appUpdate);
 
-        return makeTaskResult(Unlocker::Status::unlocked);
+        return makeGrantedResult(*validatedAccessToken);
     }
 
     UnlockerImpl::TaskResult UnlockerImpl::runRefreshAccessWithDelayTask() {
         juce::Logger::writeToLog("UnlockerImpl::runRefreshAccessWithDelayTask()");
 
-        const auto delay = juce::Random::getSystemRandom().nextInt({1000, 10000});
-        wait(delay);
+        wait(juce::Random::getSystemRandom().nextInt({1000, maxRefreshDelayMs}));
+        return refreshAccess();
+    }
 
+    UnlockerImpl::TaskResult UnlockerImpl::refreshAccess() {
         if (taskShouldExit()) return makeTaskResult();
 
-        if (const auto result = ensureInlayDirExists(); result.failed()) {
+        if (const auto result = ensureInlayDirExists(); result.failed())
             return makeTaskError("Failed to prepare local storage. " + result.getErrorMessage());
-        }
 
-        const auto accessToken = _accessTokenFile.loadFileAsString();
-
-        if (accessToken.isEmpty()) {
-            {
-                const juce::ScopedLock lock(_stateCriticalSection);
-                _state.validatedAccessToken.reset();
-            }
+        const auto token = _tokenValidator.validateAccessToken(_accessTokenFile.loadFileAsString());
+        if (!token)
             return makeTaskResult(Unlocker::Status::unlocking, {}, WorkerTask::startup);
-        }
 
-        auto validatedAccessToken = _tokenValidator.validateAccessToken(accessToken);
-        {
+        if (!token->shouldRefresh()) {
             const juce::ScopedLock lock(_stateCriticalSection);
-            _state.validatedAccessToken = validatedAccessToken;
-        }
+            if (_state.validatedAccessToken && token->hasSameGrantAs(*_state.validatedAccessToken))
+                return makeTaskResult();
 
-        if (!validatedAccessToken.has_value()) {
-            return makeTaskResult(Unlocker::Status::unlocking, {}, WorkerTask::startup);
-        }
-
-        if (!validatedAccessToken->shouldRefresh()) {
-            // recently refreshed by another instance
-            return makeTaskResult();
+            return makeGrantedResult(*token);
         }
 
         if (taskShouldExit()) return makeTaskResult();
 
-        if (!acquireInstanceLock()) {
+        if (!acquireInstanceLock())
             return makePendingTaskResult(WorkerTask::refreshAccessWithDelay);
-        }
 
-        if (taskShouldExit()) return makeTaskResult();
-
-        const auto accessResp = _api->requestAccess(makeAccessRequest(_idToken, getMeta()));
-
-        if (accessResp.statusCode == 422) {
-            _idTokenFile.deleteFile();
-            _accessTokenFile.deleteFile();
-            {
-                const juce::ScopedLock lock(_stateCriticalSection);
-                _idToken.clear();
-                _state.validatedAccessToken.reset();
-            }
-            return makeTaskResult(Unlocker::Status::activationRequired);
-        }
-
-        if (accessResp.statusCode != 200 || !accessResp.okPayload.has_value()) {
-            juce::Logger::writeToLog("Failed to refresh token because of non 200 response or missing payload");
-            return makeTaskResult();
-        }
-
-        if (taskShouldExit()) return makeTaskResult();
-
-        if (const auto result = ensureInlayDirExists(); result.failed()) {
-            return makeTaskResult();
-        }
-
-        _accessTokenFile.replaceWithText(accessResp.okPayload->accessToken);
-        validatedAccessToken = _tokenValidator.validateAccessToken(accessResp.okPayload->accessToken);
+        juce::String idToken;
         {
             const juce::ScopedLock lock(_stateCriticalSection);
-            _state.validatedAccessToken = validatedAccessToken;
+            if (taskShouldExit()) return makeTaskResult();
+            idToken = _idToken;
+        }
+        return handleRefreshResponse(_api->requestAccess(makeAccessRequest(idToken, getMeta())));
+    }
+
+    UnlockerImpl::TaskResult UnlockerImpl::handleRefreshResponse(const Api::Result<Api::AuthResponse>& response) {
+        const juce::ScopedLock lock(_stateCriticalSection);
+        if (taskShouldExit()) return makeTaskResult();
+
+        if (response.statusCode == 422) {
+            _idTokenFile.deleteFile();
+            _accessTokenFile.deleteFile();
+            _idToken.clear();
+            return makeTaskResult(Unlocker::Status::activationRequired);
         }
 
+        if (response.statusCode < 200 || response.statusCode >= 300 || !response.okPayload) {
+            auto result = makeTaskResult();
+            result.refreshFailed = true;
+            return result;
+        }
 
-        if (!validatedAccessToken.has_value()) {
-            // should not happen: server returned invalid token
+        const auto& payload = *response.okPayload;
+        const auto token = _tokenValidator.validateAccessToken(payload.accessToken);
+        if (!token) {
             _idTokenFile.deleteFile();
             _accessTokenFile.deleteFile();
             return makeTaskResult(Unlocker::Status::activationRequired);
         }
 
-        // just saving the update (if any). Change is not triggered, assuming the notification will be delivered on next
-        // startup
-        saveAppUpdateFromResponse(accessResp.okPayload->appUpdate);
-
-
-        return makeTaskResult();
+        if (ensureInlayDirExists().wasOk()) {
+            _accessTokenFile.replaceWithText(payload.accessToken);
+            saveAppUpdateFromResponse(payload.appUpdate);
+        }
+        return makeGrantedResult(*token);
     }
 
     void UnlockerImpl::handleAsyncUpdate() {
@@ -1049,7 +1034,7 @@ namespace inlay::internal {
             return;
 
         juce::DynamicObject::Ptr obj = new juce::DynamicObject();
-        obj->setProperty("time", juce::Time::currentTimeMillis());
+        obj->setProperty("time", juce::Time::getCurrentTime().toMilliseconds());
         obj->setProperty("instanceID", _instanceID);
 
         _activationEventFile.replaceWithText(juce::JSON::toString(juce::var(obj.get())));

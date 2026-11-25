@@ -124,6 +124,7 @@ namespace inlay::internal {
             runRequestPrivacyTests();
             runDefaultUITests();
             runOfflineURLTests();
+            runAccessInfoTests();
             runOfflineImportTests();
             runOfflineQrTests();
             runApiErrorMessageTests();
@@ -197,6 +198,139 @@ namespace inlay::internal {
                 if (child->getComponentID() == "inlay-offline-activation") expect(!child->isVisible());
         }
 
+        void runAccessInfoTests() {
+            beginTest("Access info is published with the unlocked status");
+            const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile(juce::Uuid().toString());
+            const juce::ScopeGuard cleanup{[&] { root.deleteRecursively(); }};
+            juce::RSAKey publicKey, privateKey;
+            const int seeds[] {11, 29, 37, 53};
+            juce::RSAKey::createKeyPair(publicKey, privateKey, 512, seeds, juce::numElementsInArray(seeds));
+            const auto issued = juce::Time::currentTimeMillis() / 1000 - 60;
+            const auto sign = [&](const juce::String& license, int interval) {
+                return makeSignedAccessToken(R"({"p":"product","d":"device","u":"user@example.com","i":)"
+                    + juce::String(issued) + R"(,"e":)" + juce::String(issued + 3600)
+                    + R"(,"r":)" + juce::String(interval) + license + "}", privateKey, publicKey.toString());
+            };
+            const auto trial = sign(R"(,"lid":"trial-id","ltp":3,"lex":2000000000)", 1);
+            const auto perpetual = sign(R"(,"lid":"perpetual-id","ltp":1)", -1);
+            const auto term = sign(R"(,"lid":"term-id","ltp":2,"lex":2000000001)", 0);
+            Unlocker unlocker("product", publicKey.toString());
+            unlocker._impl.reset(new UnlockerImpl(unlocker, "product", publicKey.toString(), root,
+                                    "http://127.0.0.1:1", std::make_unique<RecordingBrowser>(), "device", true));
+            auto& impl = *unlocker._impl;
+            struct Listener final : juce::ChangeListener {
+                void changeListenerCallback(juce::ChangeBroadcaster* source) override {
+                    info = static_cast<Unlocker*>(source)->getAccessInfo();
+                    ++count;
+                }
+                std::optional<AccessInfo> info;
+                int count = 0;
+            } listener;
+            unlocker.addChangeListener(&listener);
+            const juce::ScopeGuard removeListener{[&] { unlocker.removeChangeListener(&listener); }};
+            const auto publish = [&](const UnlockerImpl::TaskResult& result) {
+                const auto before = listener.count;
+                impl.handleTaskResult(result);
+                impl.handleUpdateNowIfNeeded();
+                unlocker.dispatchPendingMessages();
+                expectEquals(listener.count, before + 1);
+            };
+
+            expect(!unlocker.getAccessInfo());
+            impl.setStatus(Unlocker::Status::unlocking);
+            expect(!unlocker.getAccessInfo());
+            expect(root.createDirectory().wasOk());
+            expect(impl._idTokenFile.replaceWithText("identity"));
+            expect(impl._accessTokenFile.replaceWithText(trial));
+            publish(impl.runStartupTask());
+            if (!listener.info) { expect(false, "Missing trial snapshot"); return; }
+            expect(listener.info->licenseType == LicenseType::trial);
+            expectEquals(listener.info->licenseID, juce::String("trial-id"));
+            expectEquals(listener.info->userEmail, juce::String("user@example.com"));
+            expect(listener.info->licenseExpiresAt == juce::Time(2000000000000LL));
+            expectEquals(listener.info->expiresAt.toMilliseconds(), (issued + 3600) * 1000);
+            expectEquals(listener.info->grantedAt.toMilliseconds(), issued * 1000);
+            expectEquals(listener.info->refreshUntil.toMilliseconds(), issued * 1000 + 86410000);
+            expect(!listener.info->lastRefreshFailed);
+
+            beginTest("Refresh failures retain access and notify listeners until a fresh token is accepted");
+            Api::Result<Api::AuthResponse> response;
+            for (const auto status : {0, 503, 200}) {
+                response = {};
+                response.statusCode = status;
+                publish(impl.handleRefreshResponse(response));
+                if (!listener.info) { expect(false, "Lost access after a refresh failure"); return; }
+                expect(listener.info->lastRefreshFailed);
+                expectEquals(listener.info->expiresAt.toMilliseconds(), (issued + 3600) * 1000);
+                expect(unlocker.getStatus() == Unlocker::Status::unlocked);
+
+                if (status == 0) {
+                    // The same file, or a held lock on an overdue file, cannot clear the failure.
+                    impl.handleTaskResult(impl.refreshAccess());
+                    expect(unlocker.getAccessInfo()->lastRefreshFailed);
+                    expect(impl._accessTokenFile.replaceWithText(term));
+                    expect(impl.acquireInstanceLock());
+                    impl.handleTaskResult(impl.refreshAccess());
+                    expect(unlocker.getAccessInfo()->lastRefreshFailed);
+                    expectEquals(unlocker.getAccessInfo()->licenseID, juce::String("trial-id"));
+                    expect(impl._accessTokenFile.replaceWithText(perpetual));
+                    publish(impl.refreshAccess());
+                } else {
+                    response.statusCode = 200;
+                    response.okPayload = Api::AuthResponse{perpetual, {}, {}};
+                    publish(impl.handleRefreshResponse(response));
+                }
+                if (!listener.info) { expect(false, "Missing perpetual snapshot"); return; }
+                expect(listener.info->licenseType == LicenseType::perpetual);
+                expectEquals(listener.info->licenseID, juce::String("perpetual-id"));
+                expect(!listener.info->licenseExpiresAt);
+                expect(listener.info->refreshUntil == juce::Time());
+                expect(!listener.info->lastRefreshFailed);
+            }
+
+            beginTest("Term licenses with a zero refresh interval");
+            response.okPayload = Api::AuthResponse{term, {}, {}};
+            publish(impl.handleRefreshResponse(response));
+            if (!listener.info) { expect(false, "Missing term snapshot"); return; }
+            expect(listener.info->licenseType == LicenseType::term);
+            expectEquals(listener.info->licenseID, juce::String("term-id"));
+            expect(listener.info->licenseExpiresAt == juce::Time(2000000001000LL));
+            expectEquals(listener.info->refreshUntil.toMilliseconds(), issued * 1000 + 10000);
+
+            beginTest("Cancelled refresh and revoked access");
+            const auto cancelled = impl.handleRefreshResponse({});
+            impl._state.breakCurrentTask.store(true);
+            impl.handleTaskResult(cancelled);
+            expect(!unlocker.getAccessInfo()->lastRefreshFailed);
+            response.statusCode = 422;
+            publish(impl.handleRefreshResponse(response));
+            expect(!listener.info && unlocker.getStatus() == Unlocker::Status::activationRequired);
+
+            const auto import = [&](const juce::String& token) {
+                const auto file = root.getChildFile("activation.json");
+                expect(file.replaceWithText(R"({"idToken":"id","accessToken":")" + token + R"("})"));
+                expect(impl.prepareOfflineActivation(file));
+                publish(impl.runOfflineActivationTask());
+            };
+            beginTest("Old signed tokens revoke refreshed access and fail offline import");
+            import(term);
+            const auto oldToken = sign("", 1);
+            response.statusCode = 200;
+            response.okPayload = Api::AuthResponse{oldToken, {}, {}};
+            publish(impl.handleRefreshResponse(response));
+            expect(!listener.info && unlocker.getStatus() == Unlocker::Status::activationRequired);
+            import(oldToken);
+            expect(!listener.info && unlocker.getStatus() == Unlocker::Status::activationRequired);
+
+            beginTest("New activation clears refresh failure and logout clears access info");
+            import(trial);
+            publish(impl.handleRefreshResponse({}));
+            unlocker.logout();
+            expect(!unlocker.getAccessInfo());
+            import(perpetual);
+            expect(listener.info && !listener.info->lastRefreshFailed);
+        }
+
         void runOfflineImportTests() {
             beginTest("Offline import validates and saves a signed token");
             juce::RSAKey publicKey, privateKey;
@@ -205,7 +339,7 @@ namespace inlay::internal {
             const auto now = juce::Time::currentTimeMillis() / 1000;
             const auto token = makeSignedAccessToken("{\"p\":\"my-product-id\",\"d\":\"device-2\",\"i\":"
                 + juce::String(now - 60) + ",\"e\":" + juce::String(now + 3600)
-                + ",\"u\":\"user@example.com\",\"r\":-1}", privateKey, publicKey.toString());
+                + ",\"lid\":\"license\",\"ltp\":1,\"u\":\"user@example.com\",\"r\":-1}", privateKey, publicKey.toString());
             const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile(juce::Uuid().toString());
             expect(root.createDirectory().wasOk());
             const auto source = root.getChildFile("activation.json");
@@ -293,6 +427,10 @@ namespace inlay::internal {
         }
 
         void runOfflineURLTests() {
+            beginTest("Two-argument Unlocker uses the production endpoint to renew cached access");
+            Unlocker defaultUnlocker("product", {});
+            expectEquals(defaultUnlocker._impl->_api->_baseURL, juce::String("https://api.inlay.cloud"));
+
             beginTest("Offline URL: configuration is opt-in");
             Unlocker legacy("product", {});
             Unlocker::Config config;
@@ -994,7 +1132,7 @@ namespace inlay::internal {
             const auto expiresAtSeconds = issuedAtSeconds + 3600;
             const auto fixtureToken = makeSignedAccessToken(
                 "{\"p\":\"my-product-id\",\"d\":\"device-2\",\"e\":" + juce::String(expiresAtSeconds)
-                + ",\"i\":" + juce::String(issuedAtSeconds) + ",\"u\":\"user@example.com\"}",
+                + ",\"i\":" + juce::String(issuedAtSeconds) + ",\"lid\":\"license\",\"ltp\":1,\"u\":\"user@example.com\"}",
                 privateKey,
                 publicKeyText);
 
@@ -1024,7 +1162,7 @@ namespace inlay::internal {
                         juce::Base64::toBase64("{\"p\":\"my-product-id\",\"d\":\"device-2\",\"e\":"
                                                + juce::String(expiresAtSeconds + 1)
                                                + ",\"i\":" + juce::String(issuedAtSeconds)
-                                               + ",\"u\":\"user@example.com\"}")
+                                               + ",\"lid\":\"license\",\"ltp\":1,\"u\":\"user@example.com\"}")
                         + "." + fixtureToken.fromFirstOccurrenceOf(".", false, false);
 
                 expect(!tokenValidator.validateAccessToken(tamperedToken).has_value());
@@ -1046,8 +1184,8 @@ namespace inlay::internal {
 
         void runValidateAccessTokenClaimsTests() {
             auto now = juce::Time::currentTimeMillis();
-            auto issuedAt = now - 60 * 1000;
-            auto expiresAt = now + 60 * 1000;
+            const juce::Time issuedAt(now - 60 * 1000);
+            const juce::Time expiresAt(now + 60 * 1000);
             juce::String deviceId = "my-device-id";
 
             TokenValidator tokenValidator("my-test-product-id", {}, deviceId);
@@ -1076,10 +1214,26 @@ namespace inlay::internal {
                 expectEquals(token.userEmail, juce::String("user@example.com"));
             }
 
+            beginTest("Access tokens require typed license claims");
+            const juce::String baseClaims = R"({"p":"product","d":"device","e":9999999999,"i":1,"u":"user")";
+            for (const auto* invalid : {"", R"(,"ltp":1)", R"(,"lid":"", "ltp":1)", R"(,"lid":1,"ltp":1)",
+                                        R"(,"lid":"L")", R"(,"lid":"L","ltp":0)", R"(,"lid":"L","ltp":4)",
+                                        R"(,"lid":"L","ltp":"1")", R"(,"lid":"L","ltp":true)", R"(,"lid":"L","ltp":1.5)",
+                                        R"(,"lid":"L","ltp":2)", R"(,"lid":"L","ltp":3)", R"(,"lid":"L","ltp":1,"lex":null)",
+                                        R"(,"lid":"L","ltp":2,"lex":"123")", R"(,"lid":"L","ltp":3,"lex":false)"}) {
+                expect(!tokenValidator.makeAccessTokenFromJSON(baseClaims + invalid + "}").has_value(),
+                       juce::String("Accepted invalid license claims: ") + invalid);
+            }
+
+            beginTest("Perpetual tokens preserve an explicit license expiration");
+            const auto datedPerpetual = tokenValidator.makeAccessTokenFromJSON(
+                baseClaims + R"(,"lid":"L","ltp":1,"lex":1900000000})");
+            expect(datedPerpetual && datedPerpetual->licenseExpiresAt == juce::Time(1900000000000LL));
+
             beginTest("makeAccessTokenFromJSON: parses user email claim");
             {
                 const auto token = tokenValidator.makeAccessTokenFromJSON(
-                        R"({"p":"my-test-product-id","d":"my-device-id","e":9999999999,"i":1,"u":"user@example.com"})");
+                        R"({"lid":"license","ltp":1,"p":"my-test-product-id","d":"my-device-id","e":9999999999,"i":1,"u":"user@example.com"})");
 
                 expect(token.has_value());
                 expectEquals(token->productId, juce::String("my-test-product-id"));
@@ -1090,7 +1244,7 @@ namespace inlay::internal {
             beginTest("makeAccessTokenFromJSON: keeps user email empty when claim is absent");
             {
                 const auto token = tokenValidator.makeAccessTokenFromJSON(
-                        R"({"p":"my-test-product-id","d":"my-device-id","e":9999999999,"i":1})");
+                        R"({"lid":"license","ltp":1,"p":"my-test-product-id","d":"my-device-id","e":9999999999,"i":1})");
 
                 expect(token.has_value());
                 expectEquals(token->productId, juce::String("my-test-product-id"));
@@ -1119,9 +1273,9 @@ namespace inlay::internal {
             beginTest("makeAccessTokenFromJSON: parses refresh interval claim");
             {
                 const auto token = tokenValidator.makeAccessTokenFromJSON(
-                        R"({"p":"my-test-product-id","d":"my-device-id","e":9999999999,"i":1,"r":3})");
+                        R"({"lid":"license","ltp":1,"p":"my-test-product-id","d":"my-device-id","e":9999999999,"i":1,"r":3})");
                 const auto neverRefreshToken = tokenValidator.makeAccessTokenFromJSON(
-                        R"({"p":"my-test-product-id","d":"my-device-id","e":9999999999,"i":1,"r":-1})");
+                        R"({"lid":"license","ltp":1,"p":"my-test-product-id","d":"my-device-id","e":9999999999,"i":1,"r":-1})");
 
                 expect(token.has_value());
                 expectEquals(token->refreshIntervalDays, juce::int64{3});
@@ -1132,7 +1286,7 @@ namespace inlay::internal {
             beginTest("makeAccessTokenFromJSON: defaults missing refresh interval to one day");
             {
                 const auto token = tokenValidator.makeAccessTokenFromJSON(
-                        R"({"p":"my-test-product-id","d":"my-device-id","e":9999999999,"i":1})");
+                        R"({"lid":"license","ltp":1,"p":"my-test-product-id","d":"my-device-id","e":9999999999,"i":1})");
 
                 expect(token.has_value());
                 expectEquals(token->refreshIntervalDays, juce::int64{1});
@@ -1150,7 +1304,7 @@ namespace inlay::internal {
 
                 for (const auto &invalidClaim : invalidClaims) {
                     const auto token = tokenValidator.makeAccessTokenFromJSON(
-                            R"({"p":"my-test-product-id","d":"my-device-id","e":9999999999,"i":1,)"
+                            R"({"lid":"license","ltp":1,"p":"my-test-product-id","d":"my-device-id","e":9999999999,"i":1,)"
                             + invalidClaim + "}");
 
                     expect(token.has_value());
@@ -1161,11 +1315,11 @@ namespace inlay::internal {
             beginTest("AccessToken: refreshes after configured interval");
             {
                 AccessToken recentToken;
-                recentToken.issuedAt = now - 47LL * 3600 * 1000;
+                recentToken.issuedAt = juce::Time(now - 47LL * 3600 * 1000);
                 recentToken.refreshIntervalDays = 2;
 
                 AccessToken oldToken;
-                oldToken.issuedAt = now - 49LL * 3600 * 1000;
+                oldToken.issuedAt = juce::Time(now - 49LL * 3600 * 1000);
                 oldToken.refreshIntervalDays = 2;
 
                 expect(!recentToken.shouldRefresh());
@@ -1175,7 +1329,7 @@ namespace inlay::internal {
             beginTest("AccessToken: minus one never refreshes");
             {
                 AccessToken token;
-                token.issuedAt = 1;
+                token.issuedAt = juce::Time(1);
                 token.refreshIntervalDays = -1;
 
                 expect(!token.shouldRefresh());
@@ -1184,7 +1338,7 @@ namespace inlay::internal {
             beginTest("AccessToken: zero refreshes a token with positive age");
             {
                 AccessToken token;
-                token.issuedAt = now - 1;
+                token.issuedAt = juce::Time(now - 1);
                 token.refreshIntervalDays = 0;
 
                 expect(token.shouldRefresh());
@@ -1208,7 +1362,7 @@ namespace inlay::internal {
                 token.deviceId = deviceId;
                 token.userEmail = "user@example.com";
                 token.issuedAt = issuedAt;
-                token.expiresAt = now - 1;
+                token.expiresAt = juce::Time(now - 1);
                 expect(!tokenValidator.validateAccessTokenClaims(token));
             }
 
@@ -1218,7 +1372,7 @@ namespace inlay::internal {
                 token.productId = "my-test-product-id";
                 token.deviceId = deviceId;
                 token.userEmail = "user@example.com";
-                token.issuedAt = now + 60 * 1000;
+                token.issuedAt = juce::Time(now + 60 * 1000);
                 token.expiresAt = expiresAt;
                 expect(!tokenValidator.validateAccessTokenClaims(token));
             }

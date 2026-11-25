@@ -64,20 +64,21 @@ namespace inlay::internal {
             return propertyValue.getLargeIntValue();
         }
 
-        std::optional<juce::int64> readRefreshIntervalDays(const juce::DynamicObject &object) {
-            static const juce::Identifier propertyName{"r"};
-            if (!object.hasProperty(propertyName))
-                return std::nullopt;
-
+        std::optional<juce::int64> readInteger(const juce::DynamicObject &object,
+                                               const juce::Identifier &propertyName) {
             const auto value = object.getProperty(propertyName);
             if (!value.isInt() && !value.isInt64())
                 return std::nullopt;
 
-            const auto days = static_cast<juce::int64>(value);
-            if (days < -1)
+            return static_cast<juce::int64>(value);
+        }
+
+        std::optional<juce::Time> fromUnixSeconds(std::optional<juce::int64> seconds) {
+            using Limits = std::numeric_limits<juce::int64>;
+            if (!seconds || *seconds > Limits::max() / 1000 || *seconds < Limits::min() / 1000)
                 return std::nullopt;
 
-            return days;
+            return juce::Time(*seconds * 1000);
         }
     } // namespace
 
@@ -112,27 +113,40 @@ namespace inlay::internal {
 
         const auto productIdSuff = readTokenStringProperty(*claimsObj, "p");
         const auto deviceId = readTokenStringProperty(*claimsObj, "d");
-        const auto issuedAtSeconds = readTokenInt64Property(*claimsObj, "i");
-        const auto expiresAtSeconds = readTokenInt64Property(*claimsObj, "e");
+        const auto issuedAt = fromUnixSeconds(readTokenInt64Property(*claimsObj, "i"));
+        const auto expiresAt = fromUnixSeconds(readTokenInt64Property(*claimsObj, "e"));
         const auto userEmail = readTokenStringProperty(*claimsObj, "u");
-        const auto refreshIntervalDays = readRefreshIntervalDays(*claimsObj);
+        const auto refreshIntervalDays = readInteger(*claimsObj, "r");
+        const auto& licenseID = claimsObj->getProperty("lid");
+        const auto licenseType = readInteger(*claimsObj, "ltp");
+        const auto licenseExpiresAt = fromUnixSeconds(readInteger(*claimsObj, "lex"));
+
+        if (!licenseID.isString() || licenseID.toString().isEmpty()
+            || !licenseType || *licenseType < 1 || *licenseType > 3)
+            return std::nullopt;
+
+        if (!licenseExpiresAt && (*licenseType != static_cast<int>(LicenseType::perpetual) || claimsObj->hasProperty("lex")))
+            return std::nullopt;
 
         if (!productIdSuff.has_value() || !deviceId.has_value()
-            || !issuedAtSeconds.has_value() || !expiresAtSeconds.has_value())
+            || !issuedAt || !expiresAt)
             return std::nullopt;
 
         AccessToken token;
         token.productId = *productIdSuff;
         token.deviceId = *deviceId;
         token.userEmail = userEmail.value_or(juce::String{});
-        token.issuedAt = *issuedAtSeconds * 1000;
-        token.expiresAt = *expiresAtSeconds * 1000;
-        token.refreshIntervalDays = refreshIntervalDays.value_or(1);
+        token.licenseID = licenseID.toString();
+        token.licenseType = static_cast<LicenseType>(*licenseType);
+        token.licenseExpiresAt = licenseExpiresAt;
+        token.issuedAt = *issuedAt;
+        token.expiresAt = *expiresAt;
+        token.refreshIntervalDays = refreshIntervalDays && *refreshIntervalDays >= -1 ? *refreshIntervalDays : 1;
         return token;
     }
 
     bool TokenValidator::validateAccessTokenClaims(const AccessToken &token) const {
-        const auto now = juce::Time::currentTimeMillis();
+        const auto now = juce::Time::getCurrentTime();
 
         const auto productCheck = token.productId == _productId;
         if (!productCheck) return false;
@@ -143,7 +157,7 @@ namespace inlay::internal {
         const auto expirationCheck = token.expiresAt > now;
         if (!expirationCheck) return false;
 
-        const auto issuedCheck = token.issuedAt > 0 && token.issuedAt < now;
+        const auto issuedCheck = token.issuedAt > juce::Time() && token.issuedAt < now;
         if (!issuedCheck) return false;
 
         const auto userEmailCheck = token.userEmail != "";

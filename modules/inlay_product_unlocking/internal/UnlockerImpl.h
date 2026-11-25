@@ -43,6 +43,8 @@ namespace inlay::internal {
 
         juce::String getCurrentUser() const;
 
+        std::optional<AccessInfo> getAccessInfo() const;
+
         std::optional<Unlocker::AppUpdate> getAppUpdate() const;
 
         void startup();
@@ -99,6 +101,7 @@ namespace inlay::internal {
             Unlocker::Status status = Unlocker::Status::undefined;
             juce::String errorMessage;
             std::optional<AccessToken> validatedAccessToken;
+            bool lastRefreshFailed = false;
             std::optional<Unlocker::AppUpdate> appUpdate;
             juce::String skippedAppUpdateVersion;
 
@@ -110,6 +113,8 @@ namespace inlay::internal {
 
         struct TaskResult {
             std::optional<Unlocker::Status> newStatus;
+            std::optional<AccessToken> grantedToken;
+            bool refreshFailed = false;
             juce::String newErrorMessage;
             WorkerTask newPendingTask = WorkerTask::none;
         };
@@ -123,6 +128,7 @@ namespace inlay::internal {
         static TaskResult makeTaskResult(Unlocker::Status newStatus,
                                          juce::String newErrorMessage = {},
                                          WorkerTask newPendingTask = WorkerTask::none);
+        static TaskResult makeGrantedResult(const AccessToken &token, WorkerTask next = WorkerTask::none);
         static TaskResult makeTaskError(juce::String newErrorMessage);
         static TaskResult makePendingTaskResult(WorkerTask newPendingTask);
         static std::optional<ActivationEvent> parseActivationEventFromText(const juce::String &text);
@@ -143,6 +149,9 @@ namespace inlay::internal {
         TaskResult runOfflineActivationTask();
 
         TaskResult runRefreshAccessWithDelayTask();
+
+        TaskResult refreshAccess();
+        TaskResult handleRefreshResponse(const Api::Result<Api::AuthResponse>& response);
 
         void handleAsyncUpdate() override;
         void timerCallback() override;

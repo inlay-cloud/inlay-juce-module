@@ -305,10 +305,15 @@ Useful methods for custom UI:
 | `getStatus()` | Returns the current status for UI/message-thread code. |
 | `getError()` | Returns the last user-facing error message. |
 | `getCurrentUser()` | Returns the activated user's email address when available. |
+| `getAccessInfo()` | Returns an optional snapshot of the current license and token while unlocked. |
 | `getAppUpdate()` | Returns available app update information when visible. |
 | `skipCurrentAppUpdateVersion()` | Hides the currently visible app update version. |
 | `openWebsite(url)` | Opens a URL in the user's default browser. |
 | `isLocked()` | Realtime-safe lock check for protected code paths. |
+
+A change listener can call `getAccessInfo()` whenever it receives a notification, including while the status stays `unlocked`. Use `licenseType`, `licenseID`, and `licenseExpiresAt` to display a trial, term, or perpetual license.
+
+`expiresAt` gives the expiration of the current token, and `grantedAt` gives its issue time. `lastRefreshFailed` indicates whether a background refresh failed while the current token remained in use. `refreshUntil` gives the scheduled refresh deadline, or `juce::Time()` when scheduled refresh is disabled.
 
 The expected custom UI flow is:
 

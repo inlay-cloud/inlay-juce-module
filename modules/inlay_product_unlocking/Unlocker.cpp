@@ -39,6 +39,10 @@ namespace inlay {
         return _impl->getCurrentUser();
     }
 
+    std::optional<AccessInfo> Unlocker::getAccessInfo() const {
+        return _impl->getAccessInfo();
+    }
+
     std::optional<Unlocker::AppUpdate> Unlocker::getAppUpdate() const {
         return _impl->getAppUpdate();
     }
