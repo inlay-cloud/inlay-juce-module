@@ -36,6 +36,27 @@ namespace inlay::internal {
             return "unknown";
         }
 
+        juce::String licenseTypeToString(LicenseType type) {
+            switch (type) {
+                case LicenseType::undefined: return "undefined";
+                case LicenseType::perpetual: return "perpetual";
+                case LicenseType::term: return "term";
+                case LicenseType::trial: return "trial";
+            }
+            return "unknown";
+        }
+
+        void logAccessInfo(const AccessInfo &info) {
+            juce::Logger::writeToLog("AccessInfo: userEmail=" + info.userEmail
+                                     + ", licenseID=" + info.licenseID
+                                     + ", licenseType=" + licenseTypeToString(info.licenseType)
+                                     + ", licenseExpiresAt=" + (info.licenseExpiresAt ? info.licenseExpiresAt->toISO8601(true) : juce::String("none"))
+                                     + ", expiresAt=" + info.expiresAt.toISO8601(true)
+                                     + ", refreshUntil=" + info.refreshUntil.toISO8601(true)
+                                     + ", grantedAt=" + info.grantedAt.toISO8601(true)
+                                     + ", lastRefreshFailed=" + (info.lastRefreshFailed ? "true" : "false"));
+        }
+
         juce::File getInlayDirPath(const juce::String &productID) {
             return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
                     .getChildFile("InlayCloud").getChildFile(productID);
@@ -921,6 +942,8 @@ namespace inlay::internal {
 
     void UnlockerImpl::handleAsyncUpdate() {
         juce::Logger::writeToLog("UnlockerImpl::handleAsyncUpdate() - new status: " + statusToString(getStatus()));
+        if (const auto info = getAccessInfo())
+            logAccessInfo(*info);
         updateActivationEventWatcher();
         _changeBroadcaster.sendChangeMessage();
     }
