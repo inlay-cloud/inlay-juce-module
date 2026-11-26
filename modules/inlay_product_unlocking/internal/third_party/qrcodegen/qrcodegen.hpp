@@ -72,7 +72,7 @@ class QrSegment final {
 		
 		/*-- Constructor --*/
 		
-		private: Mode(int mode, int cc0, int cc1, int cc2);
+		private: Mode(int modeValue, int cc0, int cc1, int cc2);
 		
 		
 		/*-- Methods --*/

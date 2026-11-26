@@ -329,6 +329,8 @@ namespace inlay {
         }
 
         switch (_unlocker.getStatus()) {
+            case Status::undefined:
+                break;
             case Status::activationRequired:
                 setVisible(true);
                 _shownAppUpdateVersion = {};

@@ -25,6 +25,8 @@ namespace inlay::internal {
 
         juce::String statusToString(Unlocker::Status status) {
             switch (status) {
+                case Unlocker::Status::undefined:
+                    return "unknown";
                 case Unlocker::Status::activationRequired:
                     return "activation_required";
                 case Unlocker::Status::unlocking:
