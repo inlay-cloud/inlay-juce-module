@@ -72,6 +72,25 @@ private:
             runDirectory.deleteRecursively();
         }
 
+        beginTest ("validates offline activation setting");
+        {
+            const auto directory = createRunDirectory();
+            auto json = makeConfigJson (directory.getChildFile ("state"));
+            auto* unlocker = objectFor (objectFor (json)->getProperty ("unlocker"));
+            EmulatorConfig loaded;
+            writeConfig (directory, json);
+            expect (loadConfig (directory, loaded).wasOk());
+            expect (! loaded.offlineActivationEnabled);
+            unlocker->setProperty ("offlineActivationEnabled", true);
+            writeConfig (directory, json);
+            expect (loadConfig (directory, loaded).wasOk());
+            expect (loaded.offlineActivationEnabled);
+            unlocker->setProperty ("offlineActivationEnabled", "true");
+            writeConfig (directory, json);
+            expect (loadConfig (directory, loaded).failed());
+            directory.deleteRecursively();
+        }
+
         beginTest ("treats missing and empty device ID overrides as unset");
         {
             const auto runDirectory = createRunDirectory();
@@ -240,6 +259,32 @@ private:
 
     void runSerializationTests()
     {
+        beginTest ("serializes access information");
+        {
+            expect (serializeAccessInfo (std::nullopt).isVoid());
+            inlay::AccessInfo info;
+            info.userEmail = "user@example.test";
+            info.licenseID = "license-123";
+            info.licenseType = inlay::LicenseType::term;
+            info.licenseExpiresAt = juce::Time (1234567890000LL);
+            info.expiresAt = juce::Time (1234567891000LL);
+            info.refreshUntil = juce::Time (1234567892000LL);
+            info.grantedAt = juce::Time (1234567893000LL);
+            info.lastRefreshFailed = true;
+            const auto result = serializeAccessInfo (info);
+            const auto* value = result.getDynamicObject();
+            expectEquals (value->getProperty ("userEmail").toString(), info.userEmail);
+            expectEquals (value->getProperty ("licenseID").toString(), info.licenseID);
+            expectEquals (value->getProperty ("licenseType").toString(), juce::String ("term"));
+            expectEquals (value->getProperty ("licenseExpiresAt").toString(), info.licenseExpiresAt->toISO8601 (true));
+            expectEquals (value->getProperty ("expiresAt").toString(), info.expiresAt.toISO8601 (true));
+            expectEquals (value->getProperty ("refreshUntil").toString(), info.refreshUntil.toISO8601 (true));
+            expectEquals (value->getProperty ("grantedAt").toString(), info.grantedAt.toISO8601 (true));
+            expect (static_cast<bool> (value->getProperty ("lastRefreshFailed")));
+            info.licenseExpiresAt.reset();
+            expect (serializeAccessInfo (info).getDynamicObject()->getProperty ("licenseExpiresAt").isVoid());
+        }
+
         beginTest ("serializes every unlocker status");
         expectEquals (serializeStatus (inlay::Unlocker::Status::undefined).toString(), juce::String ("undefined"));
         expectEquals (serializeStatus (inlay::Unlocker::Status::activationRequired).toString(), juce::String ("activation_required"));

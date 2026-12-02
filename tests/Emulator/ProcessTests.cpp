@@ -249,8 +249,9 @@ public:
                 check (processId > 0, "ready process ID is invalid");
 
                 const juce::StringArray expectedMethods {
-                    "getStatus", "isLocked", "getError", "getCurrentUser", "getAppUpdate", "startup",
-                    "startActivation", "retryUnlocking", "logout", "skipCurrentAppUpdateVersion", "openWebsite"
+                    "getStatus", "isLocked", "isOfflineActivationEnabled", "generateOfflineActivationLink",
+                    "getError", "getCurrentUser", "getAccessInfo", "getAppUpdate", "startup", "startActivation",
+                    "loadOfflineActivationFile", "retryUnlocking", "logout", "skipCurrentAppUpdateVersion", "openWebsite"
                 };
                 const auto* methods = payload->getProperty ("supportedPublicMethods").getArray();
                 check (methods != nullptr && methods->size() == expectedMethods.size(),

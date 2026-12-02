@@ -50,6 +50,15 @@ Use `make emulator-tests` to build and run the emulator tests. Use
 `make emulator RUN_DIR=/absolute/path/to/run` to build and start the headless
 emulator. `make test` builds and executes both test applications through CTest.
 
+The emulator's `unlocker` configuration accepts the optional boolean
+`offlineActivationEnabled` (default `false`). The command protocol exposes
+`isOfflineActivationEnabled`, `generateOfflineActivationLink`, `getAccessInfo`,
+and `loadOfflineActivationFile`. The last command takes an absolute path in
+`arguments.file` and starts the import asynchronously. Getter outputs use the
+keys `offlineActivationEnabled`, `offlineActivationLink`, and `accessInfo`.
+`accessInfo` is null while unavailable; otherwise its timestamps are ISO 8601
+strings and `licenseExpiresAt` is null when the license has no expiration.
+
 ## JUCE Dependency
 
 Inlay uses JUCE to build its examples and tests, but consuming projects remain

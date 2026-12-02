@@ -113,6 +113,9 @@ juce::Result loadConfig (const juce::File& runDirectory, EmulatorConfig& config)
         return failure ("deviceIDToUse must be a string");
 
     const auto deviceIDToUse = deviceIDToUseValue.toString();
+    const auto offlineEnabled = unlocker->getProperty ("offlineActivationEnabled");
+    if (! offlineEnabled.isVoid() && ! offlineEnabled.isBool())
+        return failure ("offlineActivationEnabled must be a boolean");
 
     if (! juce::File::isAbsolutePath (*storagePath))
         return failure ("storageDir must be absolute");
@@ -122,8 +125,42 @@ juce::Result loadConfig (const juce::File& runDirectory, EmulatorConfig& config)
         result.failed())
         return failure (result.getErrorMessage());
 
-    config = { *runId, *apiUrl, *productId, *publicKey, storageDir, deviceIDToUse };
+    config = { *runId, *apiUrl, *productId, *publicKey, storageDir, deviceIDToUse, static_cast<bool> (offlineEnabled) };
     return juce::Result::ok();
+}
+
+const juce::StringArray& supportedPublicMethods()
+{
+    static const juce::StringArray methods {
+        "getStatus", "isLocked", "isOfflineActivationEnabled", "generateOfflineActivationLink",
+        "getError", "getCurrentUser", "getAccessInfo", "getAppUpdate", "startup", "startActivation",
+        "loadOfflineActivationFile", "retryUnlocking", "logout", "skipCurrentAppUpdateVersion", "openWebsite"
+    };
+    return methods;
+}
+
+juce::var serializeAccessInfo (const std::optional<inlay::AccessInfo>& info)
+{
+    if (! info.has_value()) return {};
+    auto result = makeObject();
+    auto* value = result.getDynamicObject();
+    value->setProperty ("userEmail", info->userEmail);
+    value->setProperty ("licenseID", info->licenseID);
+    const char* type = "undefined";
+    switch (info->licenseType)
+    {
+        case inlay::LicenseType::undefined: break;
+        case inlay::LicenseType::perpetual: type = "perpetual"; break;
+        case inlay::LicenseType::term: type = "term"; break;
+        case inlay::LicenseType::trial: type = "trial"; break;
+    }
+    value->setProperty ("licenseType", type);
+    value->setProperty ("licenseExpiresAt", info->licenseExpiresAt.has_value() ? juce::var (info->licenseExpiresAt->toISO8601 (true)) : juce::var());
+    value->setProperty ("expiresAt", info->expiresAt.toISO8601 (true));
+    value->setProperty ("refreshUntil", info->refreshUntil.toISO8601 (true));
+    value->setProperty ("grantedAt", info->grantedAt.toISO8601 (true));
+    value->setProperty ("lastRefreshFailed", info->lastRefreshFailed);
+    return result;
 }
 
 juce::var serializeStatus (inlay::Unlocker::Status status)

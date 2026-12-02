@@ -41,15 +41,6 @@ private:
     juce::String previousCommandId;
 };
 
-const juce::StringArray& supportedPublicMethods()
-{
-    static const juce::StringArray methods {
-        "getStatus", "isLocked", "getError", "getCurrentUser", "getAppUpdate", "startup",
-        "startActivation", "retryUnlocking", "logout", "skipCurrentAppUpdateVersion", "openWebsite"
-    };
-    return methods;
-}
-
 juce::var readyPayload()
 {
     auto payload = object();
@@ -137,7 +128,7 @@ Emulator::Emulator (juce::File directory, EmulatorConfig emulatorConfig,
       states (runDirectory.getChildFile ("state")),
       unlocker (new inlay::internal::UnlockerImpl (
           broadcaster, config.productId, config.publicKey, config.storageDir, config.apiUrl,
-          std::make_unique<EventBrowser> (events, fatal), config.deviceIDToUse)),
+          std::make_unique<EventBrowser> (events, fatal), config.deviceIDToUse, config.offlineActivationEnabled)),
       commands (new CommandProcessor (
           runDirectory, config.runId, events, states, static_cast<CommandTarget&> (*this),
           [fatalCallback = fatal] (juce::String message) {
@@ -218,6 +209,15 @@ InvocationResult Emulator::invoke (const juce::String& commandId, const juce::St
         output.getDynamicObject()->setProperty ("locked", unlocker->isLocked());
         return completed (redactCommandOutput (output));
     }
+    if (method == "isOfflineActivationEnabled" || method == "generateOfflineActivationLink" || method == "getAccessInfo")
+    {
+        auto output = object();
+        auto* value = output.getDynamicObject();
+        if (method == "isOfflineActivationEnabled") value->setProperty ("offlineActivationEnabled", unlocker->isOfflineActivationEnabled());
+        else if (method == "generateOfflineActivationLink") value->setProperty ("offlineActivationLink", unlocker->generateOfflineActivationLink());
+        else value->setProperty ("accessInfo", serializeAccessInfo (unlocker->getAccessInfo()));
+        return completed (redactCommandOutput (output));
+    }
     if (method == "getError")
     {
         auto output = object();
@@ -240,6 +240,14 @@ InvocationResult Emulator::invoke (const juce::String& commandId, const juce::St
         unlocker->startup();
     else if (method == "startActivation")
         unlocker->startActivation();
+    else if (method == "loadOfflineActivationFile")
+    {
+        const auto* args = arguments.getDynamicObject();
+        const auto file = args != nullptr ? args->getProperty ("file") : juce::var();
+        if (! file.isString() || ! juce::File::isAbsolutePath (file.toString()))
+            return rejected ("invalid_arguments", "loadOfflineActivationFile requires an absolute file path");
+        unlocker->loadOfflineActivationFile (juce::File (file.toString()));
+    }
     else if (method == "retryUnlocking")
         unlocker->retryUnlocking();
     else if (method == "logout")

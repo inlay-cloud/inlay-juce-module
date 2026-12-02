@@ -13,6 +13,7 @@ struct EmulatorConfig
     juce::String runId, apiUrl, productId, publicKey;
     juce::File storageDir;
     juce::String deviceIDToUse;
+    bool offlineActivationEnabled = false;
 };
 
 struct SafeError
@@ -31,6 +32,8 @@ juce::Result loadConfig (const juce::File& runDirectory, EmulatorConfig&);
 juce::Result validateWritableRunLocalDirectory (const juce::File& runDirectory,
                                                  const juce::File& directory,
                                                  const juce::String& name);
+const juce::StringArray& supportedPublicMethods();
+juce::var serializeAccessInfo (const std::optional<inlay::AccessInfo>&);
 juce::var serializeStatus (inlay::Unlocker::Status);
 juce::var serializeAppUpdate (const std::optional<inlay::Unlocker::AppUpdate>&);
 juce::var makeUnlockerErrorPayload (const juce::String& message);

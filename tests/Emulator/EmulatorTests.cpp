@@ -131,8 +131,9 @@ public:
             expectEquals (static_cast<int> (readyPayload->getProperty ("protocolVersion")), protocolVersion);
             expect (static_cast<juce::int64> (readyPayload->getProperty ("pid")) > 0);
             const juce::StringArray expectedMethods {
-                "getStatus", "isLocked", "getError", "getCurrentUser", "getAppUpdate", "startup",
-                "startActivation", "retryUnlocking", "logout", "skipCurrentAppUpdateVersion", "openWebsite"
+                "getStatus", "isLocked", "isOfflineActivationEnabled", "generateOfflineActivationLink",
+                "getError", "getCurrentUser", "getAccessInfo", "getAppUpdate", "startup", "startActivation",
+                "loadOfflineActivationFile", "retryUnlocking", "logout", "skipCurrentAppUpdateVersion", "openWebsite"
             };
             const auto* methods = readyPayload->getProperty ("supportedPublicMethods").getArray();
             expect (methods != nullptr);
@@ -164,6 +165,53 @@ public:
                           juce::String ("test_finished"));
             expectEquals (stoppedEvents.getLast().getDynamicObject()->getProperty ("type").toString(),
                           juce::String ("stopped"));
+            directory.deleteRecursively();
+        }
+
+        beginTest ("executes offline activation and access information commands");
+        {
+            const auto directory = createRunDirectory();
+            writeCommand (directory, 1, "offline-enabled", "isOfflineActivationEnabled", object());
+            writeCommand (directory, 2, "offline-link", "generateOfflineActivationLink", object());
+            writeCommand (directory, 3, "access-info", "getAccessInfo", object());
+            auto args = object();
+            args.getDynamicObject()->setProperty ("file", directory.getChildFile ("missing.json").getFullPathName());
+            writeCommand (directory, 4, "offline-file", "loadOfflineActivationFile", args);
+            Emulator emulator (directory, configFor (directory), [] (juce::String) {});
+            expect (emulator.start().wasOk());
+            expect (waitUntil ([&] { return findEvent (readEvents (directory), "command_completed", "offline-file") != nullptr; }));
+            const auto events = readEvents (directory);
+            for (const auto* id : { "offline-enabled", "offline-link", "access-info", "offline-file" })
+            {
+                const auto* event = findEvent (events, "command_completed", id);
+                expect (event != nullptr);
+                if (event != nullptr)
+                    expectEquals (event->getProperty ("payload").getDynamicObject()->getProperty ("outcome").toString(), juce::String ("completed"));
+            }
+            const auto* enabled = findEvent (events, "command_completed", "offline-enabled");
+            const auto* link = findEvent (events, "command_completed", "offline-link");
+            const auto* access = findEvent (events, "command_completed", "access-info");
+            if (enabled != nullptr && link != nullptr && access != nullptr)
+            {
+                expect (! static_cast<bool> (enabled->getProperty ("payload").getDynamicObject()->getProperty ("output").getDynamicObject()->getProperty ("offlineActivationEnabled")));
+                expectEquals (link->getProperty ("payload").getDynamicObject()->getProperty ("output").getDynamicObject()->getProperty ("offlineActivationLink").toString(), juce::String());
+                expect (access->getProperty ("payload").getDynamicObject()->getProperty ("output").getDynamicObject()->getProperty ("accessInfo").isVoid());
+            }
+            emulator.stop ("test_finished");
+            directory.deleteRecursively();
+        }
+
+        beginTest ("generates an offline link when enabled");
+        {
+            const auto directory = createRunDirectory();
+            auto config = configFor (directory);
+            config.offlineActivationEnabled = true;
+            Emulator emulator (directory, config, [] (juce::String) {});
+            const auto enabled = emulator.invoke ({}, "isOfflineActivationEnabled", object());
+            const auto link = emulator.invoke ({}, "generateOfflineActivationLink", object());
+            expect (static_cast<bool> (enabled.output.getDynamicObject()->getProperty ("offlineActivationEnabled")));
+            expect (link.output.getDynamicObject()->getProperty ("offlineActivationLink").toString().isNotEmpty());
+            emulator.stop ("test_finished");
             directory.deleteRecursively();
         }
 

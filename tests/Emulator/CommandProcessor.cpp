@@ -37,15 +37,6 @@ juce::var completionPayload (const InvocationResult& result)
     return value;
 }
 
-bool isSupportedMethod (const juce::String& method)
-{
-    static const juce::StringArray methods {
-        "getStatus", "isLocked", "getError", "getCurrentUser", "getAppUpdate", "startup",
-        "startActivation", "retryUnlocking", "logout", "skipCurrentAppUpdateVersion", "openWebsite"
-    };
-    return methods.contains (method);
-}
-
 std::optional<InvocationResult> validate (const juce::var& value, const juce::String& runId,
                                           juce::int64 filenameSequence)
 {
@@ -66,7 +57,7 @@ std::optional<InvocationResult> validate (const juce::var& value, const juce::St
         return rejected ("invalid_sequence", "sequence does not match filename");
     if (! object->getProperty ("target").isString() || object->getProperty ("target").toString() != "unlocker")
         return rejected ("invalid_target", "target must be unlocker");
-    if (! object->getProperty ("method").isString() || ! isSupportedMethod (object->getProperty ("method").toString()))
+    if (! object->getProperty ("method").isString() || ! supportedPublicMethods().contains (object->getProperty ("method").toString()))
         return rejected ("unsupported_method", "method is not supported");
     const auto arguments = object->getProperty ("arguments");
     if (arguments.getDynamicObject() == nullptr)
@@ -78,6 +69,13 @@ std::optional<InvocationResult> validate (const juce::var& value, const juce::St
         if (arguments.getDynamicObject()->getProperties().size() != 1
             || ! url.isString() || url.toString().trim().isEmpty())
             return rejected ("invalid_arguments", "openWebsite requires a non-empty url");
+    }
+    else if (method == "loadOfflineActivationFile")
+    {
+        const auto file = arguments.getDynamicObject()->getProperty ("file");
+        if (arguments.getDynamicObject()->getProperties().size() != 1 || ! file.isString()
+            || ! juce::File::isAbsolutePath (file.toString()))
+            return rejected ("invalid_arguments", "loadOfflineActivationFile requires an absolute file path");
     }
     else if (arguments.getDynamicObject()->getProperties().size() != 0)
         return rejected ("invalid_arguments", "method does not accept arguments");
