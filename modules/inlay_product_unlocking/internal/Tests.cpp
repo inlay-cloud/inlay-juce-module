@@ -756,6 +756,49 @@ namespace inlay::internal {
                 expect(hitComponent == &defaultUI || defaultUI.isParentOf(hitComponent));
             }
 
+            beginTest("DefaultUI: locks Activate after a click until the cooldown or an Unlocker update ends");
+            {
+                Unlocker::Config config;
+                config.productId = "test-product-id";
+                config.offlineActivationEnabled = true;
+                Unlocker unlocker(config);
+                unlocker._impl->setStatus(Unlocker::Status::activationRequired);
+                DefaultUI ui(unlocker);
+                expect(ui._offlineLink.isVisible() && ui._offlineLink.isEnabled());
+
+                ui.beginActivationCooldown();
+                expect(!ui._primaryButton.isEnabled());
+                expect(ui._offlineLink.isVisible() && !ui._offlineLink.isEnabled());
+                expectEquals(ui._messageLabel.getText(), juce::String("Continue activation in browser"));
+
+                // The update startActivation() sends for its own state keeps the lock.
+                unlocker.sendSynchronousChangeMessage();
+                expect(!ui._primaryButton.isEnabled());
+                expect(!ui._offlineLink.isEnabled());
+
+                ui.endActivationCooldown();
+                expect(ui._primaryButton.isEnabled());
+                expect(ui._offlineLink.isEnabled());
+                expectEquals(ui._messageLabel.getText(), juce::String("Activation required"));
+
+                ui.beginActivationCooldown();
+                {
+                    const juce::ScopedLock lock(unlocker._impl->_stateCriticalSection);
+                    unlocker._impl->_state.errorMessage = "Unable to start activation";
+                }
+                unlocker.sendSynchronousChangeMessage();
+                expect(ui._primaryButton.isEnabled());
+                expect(ui._offlineLink.isEnabled());
+                expect(!ui._activationCooldown.isTimerRunning());
+                expectEquals(ui._messageLabel.getText(), juce::String("Activation required"));
+
+                // The worker may set the error before the cooldown begins.
+                ui.beginActivationCooldown();
+                unlocker.sendSynchronousChangeMessage();
+                expect(ui._primaryButton.isEnabled());
+                expect(!ui._activationCooldown.isTimerRunning());
+            }
+
             beginTest("DefaultUI: maps update dialog buttons to the intended actions");
             {
                 expect(internal::getAppUpdateDialogActionForNativeMessageBoxResult(0)

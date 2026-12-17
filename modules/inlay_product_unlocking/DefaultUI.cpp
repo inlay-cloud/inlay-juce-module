@@ -9,6 +9,7 @@ namespace inlay {
         constexpr auto backdropBlurRadius = 2.6f;
         constexpr auto backdropBlurKernelSize = 7;
         constexpr auto backdropRefreshIntervalMs = 100;
+        constexpr auto activationCooldownMs = 10000;
         constexpr auto buttonHeight = 28;
         constexpr auto buttonWidth = 96;
         constexpr auto offlineButtonWidth = 140;
@@ -152,6 +153,7 @@ namespace inlay {
             _offlineWindow.reset();
         }
         stopTimer();
+        _activationCooldown.stopTimer();
         _unlocker.removeChangeListener(this);
         _messageLabel.setComponentEffect(nullptr);
         _errorLabel.setComponentEffect(nullptr);
@@ -310,8 +312,38 @@ namespace inlay {
     }
 
     void DefaultUI::changeListenerCallback(juce::ChangeBroadcaster *source) {
-        if (source == &_unlocker)
-            updateContent();
+        if (source != &_unlocker)
+            return;
+
+        // startActivation() synchronously sets activationRequired with no error and
+        // broadcasts it, so only a departure from that state is the worker's answer.
+        // The expected state is fixed rather than read after the call: the worker
+        // runs on its own thread and may already have set an error by then.
+        if (_isActivationCoolingDown
+            && (_unlocker.getStatus() != Unlocker::Status::activationRequired
+                || _unlocker.getError().isNotEmpty())) {
+            _isActivationCoolingDown = false;
+            _activationCooldown.stopTimer();
+        }
+
+        updateContent();
+    }
+
+    void DefaultUI::startActivation() {
+        _unlocker.startActivation();
+        beginActivationCooldown();
+    }
+
+    void DefaultUI::beginActivationCooldown() {
+        _isActivationCoolingDown = true;
+        _activationCooldown.startTimer(activationCooldownMs);
+        updateContent();
+    }
+
+    void DefaultUI::endActivationCooldown() {
+        _activationCooldown.stopTimer();
+        _isActivationCoolingDown = false;
+        updateContent();
     }
 
     void DefaultUI::updateContent() {
@@ -323,6 +355,7 @@ namespace inlay {
         const auto activationRequired = _unlocker.getStatus() == Status::activationRequired;
         _offlineLink.setVisible(activationRequired && _unlocker.isOfflineActivationEnabled());
         _offlineSeparator.setVisible(_offlineLink.isVisible());
+        _offlineLink.setEnabled(!_isActivationCoolingDown);
         if (!activationRequired && _offlineWindow != nullptr) {
             _offlineWindow->exitModalState(0);
             _offlineWindow.reset();
@@ -334,10 +367,12 @@ namespace inlay {
             case Status::activationRequired:
                 setVisible(true);
                 _shownAppUpdateVersion = {};
-                _messageLabel.setText("Activation required", juce::dontSendNotification);
+                _messageLabel.setText(_isActivationCoolingDown ? "Continue activation in browser"
+                                                               : "Activation required",
+                                      juce::dontSendNotification);
                 _errorLabel.setText(error,
                                     juce::dontSendNotification);
-                updateButtons("Activate", [this] { _unlocker.startActivation(); });
+                updateButtons("Activate", [this] { startActivation(); });
                 break;
 
             case Status::unlocking:
@@ -400,6 +435,7 @@ namespace inlay {
         _primaryButton.setButtonText(primaryText);
         _primaryButton.onClick = std::move(primaryAction);
         _primaryButton.setVisible(primaryText.isNotEmpty());
+        _primaryButton.setEnabled(!_isActivationCoolingDown);
 
         _secondaryButton.setButtonText(secondaryText);
         _secondaryButton.onClick = std::move(secondaryAction);

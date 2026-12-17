@@ -77,6 +77,9 @@ private:
                         std::function<void()> secondaryAction = {});
     void notifyAppUpdate();
     void showOfflineActivation();
+    void startActivation();
+    void beginActivationCooldown();
+    void endActivationCooldown();
 
     Unlocker& _unlocker;
     juce::DropShadowEffect _messageShadow;
@@ -93,6 +96,11 @@ private:
     juce::Component* _backdropParent = nullptr;
     juce::Rectangle<int> _backdropBounds;
     bool _isRefreshingBackdrop = false;
+    // Activate and Activate offline stay disabled for a while after an Activate
+    // click so the user finishes in the browser instead of starting over; a real
+    // Unlocker update ends it early.
+    juce::TimedCallback _activationCooldown {[this] { endActivationCooldown(); }};
+    bool _isActivationCoolingDown = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DefaultUI)
 };
