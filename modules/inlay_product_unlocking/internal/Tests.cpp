@@ -446,7 +446,8 @@ namespace inlay::internal {
             expect(enabled.getStatus() == Unlocker::Status::undefined);
 
             beginTest("Offline URL: metadata round-trips through query encoding");
-            Api::MetaData meta{"1.0.0", "device-2", "test-os", "my-product-id", "1.2.3", "Café ÿa¾", true, "test-sdk", "instance-1"};
+            Api::MetaData meta{"1.0.0", "device-2", "test-os", "my-product-id", "1.2.3",
+                               juce::String::fromUTF8("Café ÿa¾"), true, "test-sdk", "instance-1", "Ableton Live"};
             Api api("http://127.0.0.1:9876/", {}, {}, {});
             const auto link = api.makeOfflineActivationURL(meta).toString(true);
             expect(link.startsWith("http://127.0.0.1:9876/appweb/auth/start-offline?meta="));
@@ -456,6 +457,7 @@ namespace inlay::internal {
             expect(juce::Base64::convertFromBase64(decoded, juce::URL::removeEscapeChars(encoded)));
             const auto expected = juce::JSON::toString(Api::makeMetaDataVar(meta), juce::JSON::FormatOptions{}.withSpacing(juce::JSON::Spacing::none).withEncoding(juce::JSON::Encoding::utf8));
             expectEquals(decoded.toUTF8(), expected);
+            expectEquals(juce::JSON::parse(decoded.toUTF8()).getProperty("hostApp", {}).toString(), juce::String("Ableton Live"));
             juce::ChangeBroadcaster broadcaster;
             UnlockerImpl injected(broadcaster, "my-product-id", {}, juce::File::getCurrentWorkingDirectory(),
                                   "http://127.0.0.1:9876/", std::make_unique<RecordingBrowser>(), "device-2", true);
@@ -965,7 +967,14 @@ namespace inlay::internal {
                     expectEquals(bodyObject->getProperty("productId").toString(), juce::String("product-id"));
                     expect(!bodyObject->hasProperty("systemStats"));
                     expect(!bodyObject->hasProperty("inlayDir"));
+                    expect(!bodyObject->hasProperty("hostApp"));
                 }
+
+                beginTest("Api metadata: transmits the host application for plugins only");
+                metaData.hostApp = "Ableton Live";
+                expectEquals(Api::makeMetaDataVar(metaData).getProperty("hostApp", {}).toString(), metaData.hostApp);
+                metaData.isPlugin = false;
+                expect(!Api::makeMetaDataVar(metaData).hasProperty("hostApp"));
             }
 
             beginTest("Api metadata: transmits JUCE SDK version");

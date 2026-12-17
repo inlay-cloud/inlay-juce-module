@@ -133,6 +133,8 @@ juce::var Api::makeMetaDataVar (const MetaData& metaData)
     object->setProperty ("isPlugin", metaData.isPlugin);
     object->setProperty ("sdkVersion", metaData.sdkVersion);
     object->setProperty ("instanceID", metaData.instanceId);
+    if (metaData.isPlugin && metaData.hostApp.isNotEmpty())
+        object->setProperty ("hostApp", metaData.hostApp);
     return juce::var (object.get());
 }
 

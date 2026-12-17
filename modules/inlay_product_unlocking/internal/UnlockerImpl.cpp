@@ -2,6 +2,10 @@
 #include "AuthCallbackListener.h"
 #include "ModuleVersion.h"
 
+#if defined(JUCE_MODULE_AVAILABLE_juce_audio_processors) && JUCE_MODULE_AVAILABLE_juce_audio_processors
+#include <juce_audio_processors/juce_audio_processors.h>
+#endif
+
 #include <utility>
 
 namespace inlay::internal {
@@ -452,6 +456,14 @@ namespace inlay::internal {
         metaData.isPlugin = isPluginInstance();
         metaData.sdkVersion = juce::SystemStats::getJUCEVersion();
         metaData.instanceId = _instanceID;
+
+#if defined(JUCE_MODULE_AVAILABLE_juce_audio_processors) && JUCE_MODULE_AVAILABLE_juce_audio_processors
+        if (metaData.isPlugin) {
+            const juce::PluginHostType host;
+            if (host.type != juce::PluginHostType::UnknownHost)
+                metaData.hostApp = host.getHostDescription();
+        }
+#endif
 
         return metaData;
     }

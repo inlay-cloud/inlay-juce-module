@@ -1,10 +1,8 @@
 # Data sent to the Inlay backend
 
 This inventory covers application-defined request data in the current JUCE
-module. HTTP transport-generated details such as `Content-Length` are not
-listed. The module cannot observe how the backend consumes a field; where the
-client protocol does not show a functional dependency, the purpose is listed as
-**backend troubleshooting**.
+module. The inventory excludes HTTP transport-generated details such as
+`Content-Length`. Fields used for diagnostics are marked **backend troubleshooting**.
 
 ## Request headers
 
@@ -42,6 +40,7 @@ Every POST request sends these headers:
 | `isPlugin` | Indicates whether the requesting product is a plugin; **backend troubleshooting**. |
 | `sdkVersion` | JUCE SDK version; **backend troubleshooting**. |
 | `instanceID` | Per-unlocker-instance correlation; **backend troubleshooting**. |
+| `hostApp` | Name of the host application as recognized by JUCE's `PluginHostType`, for license usage analytics. Sent only from a plugin when the project already includes `juce_audio_processors` and JUCE recognizes the host. |
 
 ## Browser authentication URL
 

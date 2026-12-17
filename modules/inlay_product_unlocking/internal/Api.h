@@ -43,6 +43,7 @@ public:
         bool isPlugin = false;
         juce::String sdkVersion;
         juce::String instanceId;
+        juce::String hostApp;
     };
 
     struct StartAuthRequest
