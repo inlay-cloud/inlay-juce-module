@@ -62,3 +62,4 @@ __MACOSX/
 keys.csv
 
 /docs/superpowers/
+.cache/clangd/index/
