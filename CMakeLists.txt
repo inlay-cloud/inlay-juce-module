@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 project(
     inlay_juce_module
-    VERSION 1.1.0
+    VERSION 1.1.1
     LANGUAGES C CXX
 )
 

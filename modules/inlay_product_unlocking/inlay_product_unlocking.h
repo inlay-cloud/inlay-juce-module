@@ -5,7 +5,7 @@
 
     ID:                 inlay_product_unlocking
     vendor:             Inlay
-    version:            1.1.0
+    version:            1.1.1
     name:               Inlay Product Unlocking
     description:        Licensing, activation UI, and browser-based unlock flow for JUCE audio plugins.
     website:            https://inlay.cloud
