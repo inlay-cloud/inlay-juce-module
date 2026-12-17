@@ -4,6 +4,8 @@
 
 namespace inlay::internal {
     namespace {
+        constexpr juce::int64 issuedAtToleranceMs = 60 * 1000;
+
         std::optional<juce::MemoryBlock> decodeBase64(const juce::String &text) {
             if (text.isEmpty())
                 return std::nullopt;
@@ -90,7 +92,10 @@ namespace inlay::internal {
           _deviceId(deviceIdToUse) {
     }
 
-    std::optional<AccessToken> TokenValidator::validateAccessToken(const juce::String &token) const {
+    std::optional<AccessToken> TokenValidator::validateAccessToken(const juce::String &token, bool *clockSkew) const {
+        if (clockSkew != nullptr)
+            *clockSkew = false;
+
         const auto claimsJson = parseAndVerifyAccessTokenPayload(token, _publicKey);
         if (!claimsJson.has_value())
             return std::nullopt;
@@ -99,7 +104,7 @@ namespace inlay::internal {
         if (!accessTokenCandidate.has_value())
             return std::nullopt;
 
-        if (!validateAccessTokenClaims(*accessTokenCandidate))
+        if (!validateAccessTokenClaims(*accessTokenCandidate, clockSkew))
             return std::nullopt;
 
         return accessTokenCandidate;
@@ -145,7 +150,7 @@ namespace inlay::internal {
         return token;
     }
 
-    bool TokenValidator::validateAccessTokenClaims(const AccessToken &token) const {
+    bool TokenValidator::validateAccessTokenClaims(const AccessToken &token, bool *clockSkew) const {
         const auto now = juce::Time::getCurrentTime();
 
         const auto productCheck = token.productId == _productId;
@@ -157,13 +162,15 @@ namespace inlay::internal {
         const auto expirationCheck = token.expiresAt > now;
         if (!expirationCheck) return false;
 
-        const auto issuedCheck = token.issuedAt > juce::Time() && token.issuedAt < now;
-        if (!issuedCheck) return false;
+        if (token.issuedAt <= juce::Time() || token.userEmail.isEmpty())
+            return false;
 
-        const auto userEmailCheck = token.userEmail != "";
-        if (!userEmailCheck) return false;
+        // A slightly slow system clock can put a newly signed token in the future.
+        const auto issuedTooFarAhead = token.issuedAt > now + juce::RelativeTime::milliseconds(issuedAtToleranceMs);
+        if (clockSkew != nullptr)
+            *clockSkew = issuedTooFarAhead;
 
-        return true;
+        return !issuedTooFarAhead;
     }
 } // namespace inlay::internal
 

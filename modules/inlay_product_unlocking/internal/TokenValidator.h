@@ -62,14 +62,14 @@ namespace inlay::internal {
                        const juce::String &publicKeyToUse,
                        const juce::String &deviceIdToUse);
 
-        std::optional<AccessToken> validateAccessToken(const juce::String &token) const;
+        std::optional<AccessToken> validateAccessToken(const juce::String &token, bool *clockSkew = nullptr) const;
 
     private:
         friend class UnlockerTests;
 
         std::optional<AccessToken> makeAccessTokenFromJSON(const juce::String &claimsJson) const;
 
-        bool validateAccessTokenClaims(const AccessToken &token) const;
+        bool validateAccessTokenClaims(const AccessToken &token, bool *clockSkew = nullptr) const;
 
         const juce::String _productId;
         const juce::String _publicKey;

@@ -1366,15 +1366,34 @@ namespace inlay::internal {
                 expect(!tokenValidator.validateAccessTokenClaims(token));
             }
 
+            beginTest("validateAccessTokenClaims: tolerates a slightly slow clock");
+            {
+                AccessToken token;
+                token.productId = "my-test-product-id";
+                token.deviceId = deviceId;
+                token.userEmail = "user@example.com";
+                token.issuedAt = juce::Time::getCurrentTime() + juce::RelativeTime::seconds(59);
+                token.expiresAt = expiresAt;
+                bool clockSkew = false;
+                expect(tokenValidator.validateAccessTokenClaims(token, &clockSkew));
+                expect(!clockSkew);
+
+                token.expiresAt = juce::Time::getCurrentTime() - juce::RelativeTime::milliseconds(1);
+                expect(!tokenValidator.validateAccessTokenClaims(token, &clockSkew));
+                expect(!clockSkew);
+            }
+
             beginTest("validateAccessTokenClaims: issued in future");
             {
                 AccessToken token;
                 token.productId = "my-test-product-id";
                 token.deviceId = deviceId;
                 token.userEmail = "user@example.com";
-                token.issuedAt = juce::Time(now + 60 * 1000);
+                token.issuedAt = juce::Time::getCurrentTime() + juce::RelativeTime::seconds(65);
                 token.expiresAt = expiresAt;
-                expect(!tokenValidator.validateAccessTokenClaims(token));
+                bool clockSkew = false;
+                expect(!tokenValidator.validateAccessTokenClaims(token, &clockSkew));
+                expect(clockSkew);
             }
 
             beginTest("validateAccessTokenClaims: product id suffix does not match");

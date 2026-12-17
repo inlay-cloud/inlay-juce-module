@@ -8,6 +8,7 @@ namespace inlay::internal {
     namespace {
         constexpr const char *defaultApiBaseURL = "https://api.inlay.cloud";
         constexpr const char *workerThreadName = "Inlay Unlocker Worker";
+        constexpr const char *clockSkewError = "Synchronize your system clock and try again. Code: CLOCK_SKEW";
         const int instanceLockMs = 5000;
         const int activationEventPollMs = 2000;
         const int activationEventFreshnessMs = 5000;
@@ -600,6 +601,8 @@ namespace inlay::internal {
             if (res.grantedToken) {
                 _state.validatedAccessToken = res.grantedToken;
                 _state.lastRefreshFailed = false;
+                if (_state.errorMessage == clockSkewError)
+                    _state.errorMessage.clear();
             } else if (res.refreshFailed && !_state.lastRefreshFailed) {
                 _state.lastRefreshFailed = true;
                 shouldTriggerUpdate = true;
@@ -739,9 +742,10 @@ namespace inlay::internal {
 
         _accessTokenFile.replaceWithText(accessResp.okPayload->accessToken);
 
-        const auto validatedAccessToken = _tokenValidator.validateAccessToken(accessResp.okPayload->accessToken);
+        bool clockSkew = false;
+        const auto validatedAccessToken = _tokenValidator.validateAccessToken(accessResp.okPayload->accessToken, &clockSkew);
         if (!validatedAccessToken.has_value()) {
-            return makeTaskError("Internal error. Code: VFASAZ");
+            return makeTaskError(clockSkew ? clockSkewError : "Internal error. Code: VFASAZ");
         }
 
         saveAppUpdateFromResponse(accessResp.okPayload->appUpdate);
@@ -771,7 +775,8 @@ namespace inlay::internal {
         const auto activationFile = readOfflineActivationFile(file);
         if (!activationFile.has_value())
             return fail("Could not read the activation file or its tokens.");
-        const auto validatedAccessToken = _tokenValidator.validateAccessToken(activationFile->accessToken);
+        bool clockSkew = false;
+        const auto validatedAccessToken = _tokenValidator.validateAccessToken(activationFile->accessToken, &clockSkew);
         if (ensureInlayDirExists().failed())
             return fail("Could not save the activation. Check that the Inlay storage directory is writable.");
         {
@@ -786,7 +791,7 @@ namespace inlay::internal {
             _idToken = activationFile->idToken;
         }
         if (!validatedAccessToken.has_value())
-            return fail("This activation file is invalid or has expired for this computer.");
+            return fail(clockSkew ? clockSkewError : "This activation file is invalid or has expired for this computer.");
         
         return makeGrantedResult(*validatedAccessToken);
     }
@@ -861,9 +866,10 @@ namespace inlay::internal {
         if (!_accessTokenFile.replaceWithText(accessToken)) {
             return makeTaskError("Failed to complete activation. Unable to save a file");
         }
-        const auto validatedAccessToken = _tokenValidator.validateAccessToken(accessToken);
+        bool clockSkew = false;
+        const auto validatedAccessToken = _tokenValidator.validateAccessToken(accessToken, &clockSkew);
         if (!validatedAccessToken.has_value()) {
-            return makeTaskError("Internal error. Code: VFASAN");
+            return makeTaskError(clockSkew ? clockSkewError : "Internal error. Code: VFASAN");
         }
 
         saveAppUpdateFromResponse(accessResp.okPayload->appUpdate);
@@ -928,7 +934,13 @@ namespace inlay::internal {
         }
 
         const auto& payload = *response.okPayload;
-        const auto token = _tokenValidator.validateAccessToken(payload.accessToken);
+        bool clockSkew = false;
+        const auto token = _tokenValidator.validateAccessToken(payload.accessToken, &clockSkew);
+        if (clockSkew) {
+            auto result = makeTaskError(clockSkewError);
+            result.refreshFailed = true;
+            return result;
+        }
         if (!token) {
             _idTokenFile.deleteFile();
             _accessTokenFile.deleteFile();
