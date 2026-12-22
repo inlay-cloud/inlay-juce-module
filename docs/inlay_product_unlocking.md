@@ -195,6 +195,8 @@ Do not call `getStatus()`, `getError()`, `getCurrentUser()`, or other non-realti
 
 Offline activation can be enabled by setting `config.offlineActivationEnabled = true` before constructing the unlocker. When activation is required, the default UI displays **Activate offline**. Scan the QR code with an internet-connected device, complete activation there, transfer the downloaded `.inlay-activation` file to the product computer, and open it in the dialog.
 
+Offline activation requires Inlay Plus. Without it, a buyer who opens the offline activation link sees "Offline activation is not available for this product" with your company's support email. The module does not check your plan and shows **Activate offline** whenever the option is enabled, so enable it only if your company is on Inlay Plus.
+
 Custom UIs can check `isOfflineActivationEnabled()`, obtain the URL with `generateOfflineActivationLink()`, and pass the selected `juce::File` to `loadOfflineActivationFile()`. Import runs asynchronously and reports its result through the usual status and change notifications. If an expired license shows the Retry and Logout screen while offline, select **Logout** to return to activation.
 
 `inlay::DefaultUI` is a `juce::Component` that listens to an `Unlocker` and shows:
