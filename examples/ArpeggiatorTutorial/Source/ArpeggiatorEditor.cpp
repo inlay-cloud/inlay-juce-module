@@ -7,7 +7,8 @@ ArpeggiatorEditor::ArpeggiatorEditor (Arpeggiator& processorToEdit)
       unlockerUI (processorToEdit.getUnlocker())
 {
     addAndMakeVisible (*genericEditor);
-    addAndMakeVisible (unlockerUI);
+    // Not addAndMakeVisible: that would show the overlay over an already unlocked plugin.
+    addChildComponent (unlockerUI);
 
     setWantsKeyboardFocus (true);
     setSize (genericEditor->getWidth(), genericEditor->getHeight());

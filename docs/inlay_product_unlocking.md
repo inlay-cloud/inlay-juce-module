@@ -218,7 +218,8 @@ public:
           _inlockerUI (processorToEdit.getUnlocker())
     {
         addAndMakeVisible (_mainContent);
-        addAndMakeVisible (_inlockerUI);
+        // Not addAndMakeVisible: that would show the overlay over an already unlocked plugin.
+        addChildComponent (_inlockerUI);
 
         setSize (600, 400);
     }

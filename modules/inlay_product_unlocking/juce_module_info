@@ -5,7 +5,7 @@
   "name": "Inlay Product Unlocking",
   "description": "Licensing, activation UI, and browser-based unlock flow for JUCE audio plugins.",
   "website": "https://inlay.cloud",
-  "license": "Proprietary",
+  "license": "MIT",
   "dependencies": [
     "juce_core",
     "juce_cryptography",

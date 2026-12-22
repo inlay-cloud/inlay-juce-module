@@ -1,87 +1,174 @@
 [![Tests](https://github.com/inlay-cloud/inlay-juce-module/actions/workflows/ci.yml/badge.svg)](https://github.com/inlay-cloud/inlay-juce-module/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-# Inlay JUCE Module Repository
+# Inlay JUCE Module
 
-This repository contains the Inlay licensing JUCE module, example projects, and
-local test harnesses used while developing the module.
+Inlay is a licensing and activation service for commercial audio plugins built with JUCE or HISE.
 
-## Repository Structure
+Customers activate by signing in through the browser, activated plugins work offline, and licenses are issued automatically from your store, for a flat subscription fee with no commission on sales.
 
-```text
-.
-|-- modules/
-|   `-- inlay_product_unlocking/     # Main Inlay licensing JUCE module
-|-- examples/
-|   |-- ArpeggiatorTutorial/         # Demo plugin used for manual testing
-|   `-- Field01Demo/                 # Product activation integration demo
-|-- tests/
-|   |-- Emulator/                    # Emulator sources and tests
-|   `-- UnitTestsRunner/             # JUCE unit test runner entry point
-|-- CMakeLists.txt                   # CMake build for examples and tests
-`-- Makefile                         # Projucer, demo build, and packaging helpers
+This repository is the JUCE module, `inlay_product_unlocking`, for plugin developers who sell their plugins.
+
+- [Website and pricing](https://inlay.cloud)
+- [Documentation](https://inlay.cloud/docs/)
+- [Example plugins](#examples)
+- [Demo video](https://www.youtube.com/watch?v=shBz00tKunM)
+- [Inlay Console](https://console.inlay.cloud) (production) and [Inlay Console dev](https://console-dev.inlay.cloud) (sandbox for trying things out, no subscription required)
+
+## What you get
+
+- Activation by signing in through the browser.
+- Offline use after activation, while the locally validated access token has not expired.
+- A ready-made activation UI (`inlay::DefaultUI`), or your own UI on top of `inlay::Unlocker`.
+- Device limits per license.
+- Update notifications for your users.
+- Offline activation for computers without internet access (requires Inlay Plus).
+
+## How it works
+
+1. A customer buys your plugin. Inlay issues the license automatically from your store (Stripe, Paddle, FastSpring, Payhip, Gumroad, Shopify or WooCommerce), or you create a license or license keys in the Console.
+2. The customer clicks **Activate** in the plugin and signs in through the browser.
+3. The browser returns to the plugin, which stores a signed access token and unlocks.
+4. The plugin validates the token locally on startup, so it works offline until the token expires. When online, it refreshes access in the background.
+
+## Quick start
+
+### Requirements
+
+- A JUCE 8 plugin project (this repository is tested with JUCE 8.0.12).
+- C++17 or newer.
+- CMake 3.22 or newer, or Projucer.
+
+### 1. Set up the product in the Console
+
+Sign in to [Inlay Console](https://console.inlay.cloud), create a company and add a product. Open **Project setup guide** for the product and copy its product ID and public key. Start a free trial or a subscription if the Console asks for it.
+
+The dev Console is a separate sandbox environment that does not require a subscription. Its product IDs and public keys work only with the dev API, so set `apiURL` to `https://api-dev.inlay.cloud` in step 3. With the production Console, leave `apiURL` unset.
+
+### 2. Add the module
+
+With CMake, make JUCE available first, then add this to your `CMakeLists.txt`:
+
+```cmake
+include(FetchContent)
+
+FetchContent_Declare(
+    inlay_juce_module
+    GIT_REPOSITORY https://github.com/inlay-cloud/inlay-juce-module.git
+    GIT_TAG        main
+)
+
+FetchContent_MakeAvailable(inlay_juce_module)
+
+# After juce_add_plugin:
+target_link_libraries(MyPlugin
+    PRIVATE
+        inlay::inlay_product_unlocking)
 ```
 
-## Main Module
+With Projucer, clone this repository and add the `modules/inlay_product_unlocking` folder as a module. See [installation](docs/inlay_product_unlocking.md#module-installation) for details and the git submodule option.
 
-See: [`docs/inlay_product_unlocking.md`](docs/inlay_product_unlocking.md).
+### 3. Create the unlocker
+
+Keep one `inlay::Unlocker` in your processor, so it lives independently of editor windows:
+
+```cpp
+#include <inlay_product_unlocking/inlay_product_unlocking.h>
+
+inline inlay::Unlocker::Config makeUnlockerConfig()
+{
+    inlay::Unlocker::Config config;
+    config.productId = "YOUR_INLAY_PRODUCT_ID";
+    config.publicKey = "YOUR_COMPANY_PUBLIC_KEY";
+    // config.apiURL = "https://api-dev.inlay.cloud"; // dev Console only
+    return config;
+}
+
+// In your AudioProcessor class:
+public:
+    inlay::Unlocker& getUnlocker() { return unlocker; }
+
+private:
+    inlay::Unlocker unlocker { makeUnlockerConfig() };
+```
+
+Call `startup()` once, in the processor constructor:
+
+```cpp
+unlocker.startup();
+```
+
+### 4. Show the activation screen
+
+Add `inlay::DefaultUI` to your editor. It shows itself while the plugin is locked and hides once it is unlocked, so add it with `addChildComponent`:
+
+```cpp
+// In your AudioProcessorEditor class (MyProcessor is your processor class):
+    inlay::DefaultUI unlockerUI;
+
+// In the editor constructor:
+MyEditor::MyEditor (MyProcessor& p)
+    : AudioProcessorEditor (p),
+      unlockerUI (p.getUnlocker())
+{
+    addChildComponent (unlockerUI);
+    setSize (600, 400);
+}
+
+// In resized():
+void MyEditor::resized()
+{
+    unlockerUI.setBounds (getLocalBounds());
+    unlockerUI.toFront (false);
+}
+```
+
+### 5. Protect the audio
+
+The activation screen blocks the editor, but it does not protect audio or MIDI processing. Guard it with the realtime-safe `isLocked()`:
+
+```cpp
+void MyProcessor::processBlock (juce::AudioBuffer<float>& buffer,
+                                juce::MidiBuffer& midi)
+{
+    if (unlocker.isLocked())
+    {
+        buffer.clear();
+        midi.clear();
+        return;
+    }
+
+    // Your processing.
+}
+```
+
+### 6. Check it with a test license
+
+1. In the Console, open **Licenses** and create a license for your own email and the product.
+2. Build and open the plugin. It shows the activation screen and produces no sound.
+3. Click **Activate** and sign in with the same email. The plugin unlocks.
+
+To return to the locked state, call `unlocker.logout()`.
 
 ## Examples
 
-`examples/ArpeggiatorTutorial` is a standalone JUCE demo plugin that depends on
-the module via a relative module path. Use it for manual activation-flow testing
-and development iteration.
+Both are plugins you can build from this repository, as Standalone or VST3. Replace their product ID, public key and API URL with yours. In both, Cmd/Ctrl+L logs out.
 
-[`examples/Field01Demo`](examples/Field01Demo/README.md) is a compact product
-demo showing CMake integration, `inlay::Unlocker` initialisation, and the
-activation UI flow.
+| Example | What it shows |
+| --- | --- |
+| [Field 01 Demo](examples/Field01Demo/README.md) | A synthesiser with its own UI: the activation screen over a custom editor, locked audio, offline activation (requires Inlay Plus). CMake. |
+| [Arpeggiator](examples/ArpeggiatorTutorial) | A MIDI effect based on the JUCE arpeggiator tutorial: the activation screen over a generic editor. CMake or Projucer. |
 
-## Tests
+`cmake -S . -B build && cmake --build build --target Field01Demo_Standalone` builds the first one; use `ArpeggiatorTutorial_Standalone` for the second.
 
-The root CMake project builds separate console applications for emulator tests and
-the headless emulator:
+## Documentation
 
-- `UnitTestsRunner` runs the module's unit tests.
-- `EmulatorTests` runs the Emulator protocol and event-writer tests.
-- `HeadlessEmulator` produces `inlay-juce-emulator`, which starts with
-  `--run-dir <absolute-path>`.
+- [Full integration guide](docs/inlay_product_unlocking.md), also [on the website](https://inlay.cloud/docs/integrating-inlay-product-unlocking-juce/): custom UI, offline activation, app updates, local persistence.
+- [Data sent to the Inlay backend](docs/privacy-data.md) and the [privacy notice](https://inlay.cloud/privacy).
 
-Use `make emulator-tests` to build and run the emulator tests. Use
-`make emulator RUN_DIR=/absolute/path/to/run` to build and start the headless
-emulator. `make test` builds and executes both test applications through CTest.
+## Support, security and license
 
-The emulator's `unlocker` configuration accepts the optional boolean
-`offlineActivationEnabled` (default `false`). The command protocol exposes
-`isOfflineActivationEnabled`, `generateOfflineActivationLink`, `getAccessInfo`,
-and `loadOfflineActivationFile`. The last command takes an absolute path in
-`arguments.file` and starts the import asynchronously. Getter outputs use the
-keys `offlineActivationEnabled`, `offlineActivationLink`, and `accessInfo`.
-`accessInfo` is null while unavailable; otherwise its timestamps are ISO 8601
-strings and `licenseExpiresAt` is null when the license has no expiration.
-
-## JUCE Dependency
-
-Inlay uses JUCE to build its examples and tests, but consuming projects remain
-in control of their own JUCE dependency.
-
-When this repository is built as the top-level CMake project, the build/test target
-fetches the pinned JUCE commit automatically.
-
-When adding this repository to another JUCE project, provide JUCE before adding
-Inlay:
-
-```cmake
-add_subdirectory(third_party/JUCE)
-add_subdirectory(third_party/inlay-juce-module EXCLUDE_FROM_ALL)
-
-target_link_libraries(MyPlugin PRIVATE
-    inlay::inlay_product_unlocking
-)
-```
-
-Inlay detects the existing `juce::juce_core` target and does not fetch another
-JUCE copy. This repository does not include JUCE as a git submodule.
-
-## License
-
-This repository is licensed under the MIT License. See [LICENSE](LICENSE).
+- Bugs and integration questions: [GitHub issues](https://github.com/inlay-cloud/inlay-juce-module/issues) or info@inlay.cloud.
+- Security issues and activation bypasses: report privately, see [SECURITY.md](SECURITY.md).
+- Building and testing this repository: [CONTRIBUTING.md](CONTRIBUTING.md).
+- The module is licensed under the [MIT License](LICENSE). Using it requires an Inlay account; see [pricing](https://inlay.cloud).

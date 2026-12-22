@@ -9,7 +9,7 @@
     name:               Inlay Product Unlocking
     description:        Licensing, activation UI, and browser-based unlock flow for JUCE audio plugins.
     website:            https://inlay.cloud
-    license:            Proprietary
+    license:            MIT
     minimumCppStandard: 17
 
     dependencies:       juce_core, juce_cryptography, juce_events, juce_gui_basics, juce_product_unlocking
