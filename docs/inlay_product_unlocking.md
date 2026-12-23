@@ -393,6 +393,8 @@ Use a separate Inlay product ID for each separately licensed product. Do not reu
 
 ## Console Setup and Test License
 
+You do these steps yourself: an AI coding agent must not sign in, start a subscription, create licenses or activate the plugin, though it can put the product ID and public key you give it into the configuration.
+
 1. Sign in to the Inlay Console of your [environment](#basic-integration), create a company and add a product.
 2. Open **Project setup guide** for the product and put its product ID and public key into the unlocker configuration.
 3. Start a free trial or a subscription if the Console asks for it.

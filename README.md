@@ -146,6 +146,8 @@ void MyEditor::resized()
 }
 ```
 
+If your plugin has no editor class of its own, or uses `juce::GenericAudioProcessorEditor`, see [Default UI](docs/inlay_product_unlocking.md#default-ui) in the full guide.
+
 ### 5. Protect the audio
 
 The activation screen blocks the editor, but it does not protect audio or MIDI processing. Guard it with the realtime-safe `isLocked()`:
@@ -168,6 +170,8 @@ void MyProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // Your processing.
 }
 ```
+
+Put this guard at the start of every `processBlock` overload your processor implements, including the double-precision one.
 
 ### 6. Check it with a test license
 
