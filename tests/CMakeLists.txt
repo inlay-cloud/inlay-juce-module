@@ -13,6 +13,8 @@ function(add_inlay_console_application target)
 
     juce_add_console_app(${target}
         PRODUCT_NAME "${APP_PRODUCT_NAME}"
+        # juce_core uses libcurl on Linux; JUCE ignores this elsewhere.
+        NEEDS_CURL TRUE
         ${version_args})
 
     juce_generate_juce_header(${target})

@@ -8,7 +8,7 @@ on:
 jobs:
   build-tests:
     name: Build and run tests
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
@@ -16,11 +16,28 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Install JUCE dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libcurl4-openssl-dev \
+            libfontconfig1-dev libfreetype-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev \
+            xvfb xauth openbox x11-utils
+
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Build test runner
-        run: cmake --build build --target AllTests --config Release
+        run: cmake --build build --target AllTests --config Release --parallel 4
 
       - name: Run tests
-        run: ctest --test-dir build --build-config Release --output-on-failure
+        # The tests open a real window. JUCE needs an X display for it and crashes
+        # with BadAtom unless a window manager has registered its atoms.
+        run: |
+          xvfb-run -a bash -e <<'EOF'
+          openbox &
+          timeout 10 bash -c 'until xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"; do sleep 0.1; done'
+          ctest --test-dir build --build-config Release --output-on-failure
+          EOF
