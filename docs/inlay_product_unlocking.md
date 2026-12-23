@@ -2,6 +2,8 @@
 
 `inlay_product_unlocking` is a JUCE module that adds Inlay product activation and local license validation to audio plugins.
 
+Starting from scratch? The [JUCE quickstart](https://inlay.cloud/docs/juce-quickstart/) gives the shortest path to a working activation, with a prompt for AI coding agents.
+
 The module is intentionally small from the plugin's point of view:
 
 - `inlay::Unlocker` owns license state, activation, persistence, refresh, logout, and update checks.
@@ -39,9 +41,18 @@ At runtime, the unlocker has four states:
 
 For realtime code, use `isLocked()`. It is the only public state method intended for audio-thread use.
 
+## Requirements
+
+- A JUCE 8 plugin or application project.
+- C++17 or newer.
+- CMake 3.22 or newer, or Projucer.
+- For Linux builds, JUCE needs libcurl for HTTPS: set `JUCE_USE_CURL=1` and, with CMake, `NEEDS_CURL TRUE` in `juce_add_plugin` or `juce_add_gui_app`. The JUCE CMake plugin template turns it off.
+
 ## Module Installation
 
-The module requires C++17 or newer and declares these JUCE dependencies:
+Use the latest release tag of the module, not the `main` branch. The [tags page](https://github.com/inlay-cloud/inlay-juce-module/tags) lists the releases. The examples below use `v1.1.1`, the current release.
+
+The module declares these JUCE dependencies:
 
 - `juce_core`
 - `juce_cryptography`
@@ -57,7 +68,7 @@ added to another project.
 
 #### CMake option 1: FetchContent
 
-Add the repository before your `juce_add_plugin` or `juce_add_gui_app` call:
+Add the repository after JUCE is made available and before your `juce_add_plugin` or `juce_add_gui_app` call:
 
 ```cmake
 include(FetchContent)
@@ -65,7 +76,7 @@ include(FetchContent)
 FetchContent_Declare(
     inlay_juce_module
     GIT_REPOSITORY https://github.com/inlay-cloud/inlay-juce-module.git
-    GIT_TAG        main
+    GIT_TAG        v1.1.1
 )
 
 FetchContent_MakeAvailable(inlay_juce_module)
@@ -73,10 +84,12 @@ FetchContent_MakeAvailable(inlay_juce_module)
 
 #### CMake option 2: git submodule
 
-Add this repository as a submodule somewhere in your project, for example:
+Add this repository as a submodule somewhere in your project and check out the release tag, for example:
 
 ```sh
-git submodule add -b main https://github.com/inlay-cloud/inlay-juce-module.git third_party/inlay-juce-module
+git submodule add https://github.com/inlay-cloud/inlay-juce-module.git third_party/inlay-juce-module
+git -C third_party/inlay-juce-module checkout v1.1.1
+git add third_party/inlay-juce-module
 ```
 
 Then add it from your root `CMakeLists.txt` before your plugin or app target:
@@ -85,10 +98,12 @@ Then add it from your root `CMakeLists.txt` before your plugin or app target:
 add_subdirectory(third_party/inlay-juce-module EXCLUDE_FROM_ALL)
 ```
 
-To update the submodule later:
+To update the submodule later, check out the newer release tag:
 
 ```sh
-git submodule update --remote --merge third_party/inlay-juce-module
+git -C third_party/inlay-juce-module fetch --tags
+git -C third_party/inlay-juce-module checkout <new-tag>
+git add third_party/inlay-juce-module
 ```
 
 After your `juce_add_plugin` or `juce_add_gui_app` call, link the module target
@@ -102,21 +117,44 @@ target_link_libraries(MyPluginTarget
 
 ### Installing with Projucer
 
-Download this repository or add it as a git submodule:
+Put the release tag of this repository inside your project folder. In a Git repository, add it as a submodule with the commands above. Otherwise, clone the tag:
 
 ```sh
-git submodule add -b main https://github.com/inlay-cloud/inlay-juce-module.git modules/inlay-juce-module
+git clone --depth 1 --branch v1.1.1 https://github.com/inlay-cloud/inlay-juce-module.git third_party/inlay-juce-module
 ```
 
 In Projucer, use "Add a module from a specified folder" and select:
 
 ```text
-modules/inlay-juce-module/modules/inlay_product_unlocking
+third_party/inlay-juce-module/modules/inlay_product_unlocking
 ```
 
 If you keep the repository somewhere else, select the equivalent
-`modules/inlay_product_unlocking` folder from that checkout. After adding the
-module, resave the `.jucer` project and rebuild.
+`modules/inlay_product_unlocking` folder from that checkout.
+
+Then check the project:
+
+- All the [JUCE dependencies](#module-installation) listed above are in the project. `juce_cryptography` and `juce_product_unlocking` are often missing.
+- Every exporter has a module path for each added module, unless that module uses global paths. Paths are relative to the folder of the `.jucer` file.
+- The Inlay module does not use global paths.
+
+If you edit the `.jucer` file directly instead, each module needs an entry in `<MODULES>` and a `<MODULEPATH>` in every exporter. The `path` is the folder that contains the module folder, not the module folder itself:
+
+```xml
+<!-- In <MODULES> -->
+<MODULE id="inlay_product_unlocking" useGlobalPath="0"/>
+
+<!-- In <MODULEPATHS> of every exporter -->
+<MODULEPATH id="inlay_product_unlocking" path="third_party/inlay-juce-module/modules"/>
+```
+
+Save the project, in Projucer or from the command line, and rebuild:
+
+```sh
+Projucer --resave MyPlugin.jucer
+```
+
+Saving regenerates `Builds/` and `JuceLibraryCode/`, so do not edit them by hand.
 
 ## Basic Integration
 
@@ -126,7 +164,7 @@ Include the module from plugin code:
 #include <inlay_product_unlocking/inlay_product_unlocking.h>
 ```
 
-Create one unlocker for the protected product. In a plugin, the processor is usually the right owner because it lives independently of editor windows:
+Create one unlocker for the protected product. In a plugin, keep it in the processor, not in the editor, because the processor lives independently of editor windows:
 
 ```cpp
 class MyProcessor : public juce::AudioProcessor
@@ -147,7 +185,12 @@ private:
 };
 ```
 
-Configure the unlocker with the Inlay product ID and public key from the Inlay Console project setup:
+Configure the unlocker with the product ID and public key from the product's **Project setup guide** in Inlay Console. Inlay has two environments, each with its own Console, product IDs and public keys, so take all the values from the same one:
+
+| Environment | Use | Console | `apiURL` |
+| --- | --- | --- | --- |
+| production | Released plugins and real customers. | [console.inlay.cloud](https://console.inlay.cloud) | Leave empty. |
+| sandbox | Trying things out, no subscription required. | [console-dev.inlay.cloud](https://console-dev.inlay.cloud) | `https://api-dev.inlay.cloud` |
 
 ```cpp
 namespace
@@ -158,7 +201,7 @@ namespace
         config.productId = "YOUR_INLAY_PRODUCT_ID";
         config.publicKey = "YOUR_COMPANY_PUBLIC_KEY";
 
-        // Leave empty for production. Set only for development or staging.
+        // Sandbox only. Leave unset for production.
         // config.apiURL = "https://api-dev.inlay.cloud";
 
         return config;
@@ -180,7 +223,11 @@ void MyProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 {
     if (_unlocker.isLocked())
     {
-        buffer.clear();
+        // Clear only the outputs: input-only channels, such as a sidechain,
+        // may be read-only host memory.
+        for (int channel = 0; channel < getTotalNumOutputChannels(); ++channel)
+            buffer.clear (channel, 0, buffer.getNumSamples());
+
         midi.clear();
         return;
     }
@@ -188,6 +235,8 @@ void MyProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // Protected processing goes here.
 }
 ```
+
+Put this guard at the start of every `processBlock` overload that the processor implements, including the double-precision one, before any processing.
 
 Do not call `getStatus()`, `getError()`, `getCurrentUser()`, or other non-realtime methods from the audio thread.
 
@@ -208,6 +257,10 @@ Custom UIs can check `isOfflineActivationEnabled()`, obtain the URL with `genera
 
 Add it to an editor and keep the referenced unlocker alive for the full lifetime of the component:
 
+- Add it with `addChildComponent`, not `addAndMakeVisible`: it shows and hides itself.
+- Add it before the editor calls `setSize`, so that `resized()` lays it out.
+- In `resized()`, give it the whole editor and bring it to the front, so that it stays on top of everything else.
+
 ```cpp
 class MyEditor : public juce::AudioProcessorEditor
 {
@@ -218,7 +271,6 @@ public:
           _inlockerUI (processorToEdit.getUnlocker())
     {
         addAndMakeVisible (_mainContent);
-        // Not addAndMakeVisible: that would show the overlay over an already unlocked plugin.
         addChildComponent (_inlockerUI);
 
         setSize (600, 400);
@@ -241,6 +293,8 @@ private:
 ```
 
 The default UI hides itself when the unlocker reaches `Status::unlocked`.
+
+If the plugin has no editor class of its own (no editor, or it returns a `juce::GenericAudioProcessorEditor`), create a minimal `juce::AudioProcessorEditor` to host the default UI, and return it from `createEditor()`, with `hasEditor()` returning `true`. To keep the generic controls, add a `juce::GenericAudioProcessorEditor` to it as a child component, as the [Arpeggiator example](../examples/ArpeggiatorTutorial/Source/ArpeggiatorEditor.cpp) does.
 
 Keep project-specific layout and styling outside this module. Treat `DefaultUI` as the stock implementation, wrap it from the host plugin when needed, and build a custom UI instead of editing module files for product-specific behaviour.
 
@@ -336,6 +390,15 @@ The expected custom UI flow is:
 | `apiURL` | No | API base URL override. Leave empty to use `https://api.inlay.cloud`. |
 
 Use a separate Inlay product ID for each separately licensed product. Do not reuse a host plugin product ID for add-ons or other separately sold content.
+
+## Console Setup and Test License
+
+1. Sign in to the Inlay Console of your [environment](#basic-integration), create a company and add a product.
+2. Open **Project setup guide** for the product and put its product ID and public key into the unlocker configuration.
+3. Start a free trial or a subscription if the Console asks for it.
+4. Open **Licenses** and create a license for your own email and the product.
+5. Build and open the plugin. It shows the activation screen.
+6. Click **Activate** and sign in with the same email. The plugin unlocks.
 
 ## Local Persistence
 

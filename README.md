@@ -33,11 +33,34 @@ This repository is the JUCE module, `inlay_product_unlocking`, for plugin develo
 
 ## Quick start
 
+The [JUCE quickstart](https://inlay.cloud/docs/juce-quickstart/) on the website covers the same path. Add the module with your AI coding agent, or follow the numbered steps by hand.
+
 ### Requirements
 
 - A JUCE 8 plugin project (this repository is tested with JUCE 8.0.12).
 - C++17 or newer.
 - CMake 3.22 or newer, or Projucer.
+- For Linux builds, JUCE needs libcurl for HTTPS: set `JUCE_USE_CURL=1` and, with CMake, `NEEDS_CURL TRUE` in `juce_add_plugin` or `juce_add_gui_app`. The JUCE CMake plugin template turns it off.
+
+### Add it with your AI coding agent
+
+Copy this prompt and give it to your coding agent in your plugin's project folder. It works with CMake and Projucer projects. The agent asks which environment to set up, sandbox or production, and for the product ID and public key, so set up the product as in [step 1](#1-set-up-the-product-in-the-console) first. If you do not have the values yet, it leaves placeholders.
+
+<!-- The source of this prompt is https://inlay.cloud/docs/juce-quickstart/. Change it there first, then copy it here unchanged. -->
+
+```text
+Add Inlay license activation, with its default activation screen, to the JUCE audio plugin in this folder.
+
+Follow the integration guide at this link, not the copy of it inside a release:
+https://github.com/inlay-cloud/inlay-juce-module/blob/main/docs/inlay_product_unlocking.md
+
+- Use the latest release tag of the Inlay module.
+- Make the smallest change that does the job.
+- If this is not a JUCE plugin, or it already has licensing code, or it does not meet the guide's requirements, stop and tell me.
+- Before you change anything, ask me which Inlay environment to set up, sandbox or production, and for the product ID and public key from the Project setup guide in that environment's Inlay Console. Wait for my answers. If I do not have the values yet, leave clearly marked placeholders. Do not ask me for passwords, tokens or API keys.
+- Build the plugin with all build output in a new folder outside the project. If you cannot build it, say so and do not claim that the integration works.
+- At the end, tell me which files you changed, the build command and its result, and what is left for me to do.
+```
 
 ### 1. Set up the product in the Console
 
@@ -55,7 +78,7 @@ include(FetchContent)
 FetchContent_Declare(
     inlay_juce_module
     GIT_REPOSITORY https://github.com/inlay-cloud/inlay-juce-module.git
-    GIT_TAG        main
+    GIT_TAG        v1.1.1
 )
 
 FetchContent_MakeAvailable(inlay_juce_module)
@@ -66,7 +89,7 @@ target_link_libraries(MyPlugin
         inlay::inlay_product_unlocking)
 ```
 
-With Projucer, clone this repository and add the `modules/inlay_product_unlocking` folder as a module. See [installation](docs/inlay_product_unlocking.md#module-installation) for details and the git submodule option.
+With Projucer, download the [v1.1.1 release](https://github.com/inlay-cloud/inlay-juce-module/tree/v1.1.1) of this repository and add the `modules/inlay_product_unlocking` folder as a module. See [installation](docs/inlay_product_unlocking.md#module-installation) for details and the git submodule option.
 
 ### 3. Create the unlocker
 
@@ -133,7 +156,11 @@ void MyProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 {
     if (unlocker.isLocked())
     {
-        buffer.clear();
+        // Clear only the outputs: input-only channels, such as a sidechain,
+        // may be read-only host memory.
+        for (int channel = 0; channel < getTotalNumOutputChannels(); ++channel)
+            buffer.clear (channel, 0, buffer.getNumSamples());
+
         midi.clear();
         return;
     }
