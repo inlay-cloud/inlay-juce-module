@@ -12,7 +12,7 @@ This repository is the JUCE module, `inlay_product_unlocking`, for plugin develo
 - [Website and pricing](https://inlay.cloud)
 - [Documentation](https://inlay.cloud/docs/)
 - [Example plugins](#examples)
-- [Demo video](https://www.youtube.com/watch?v=shBz00tKunM)
+- [Demo video](https://www.youtube.com/watch?v=F2JU75bMwr8)
 - [Inlay Console](https://console.inlay.cloud) (production) and [Inlay Console dev](https://console-dev.inlay.cloud) (sandbox for trying things out, no subscription required)
 
 ## What you get
