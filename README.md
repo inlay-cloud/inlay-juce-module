@@ -1,5 +1,5 @@
 [![Tests](https://github.com/inlay-cloud/inlay-juce-module/actions/workflows/ci.yml/badge.svg)](https://github.com/inlay-cloud/inlay-juce-module/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/inlay-cloud/inlay-juce-module/blob/main/LICENSE)
 
 # Inlay JUCE Module
 
@@ -9,9 +9,11 @@ Customers activate by signing in through the browser, activated plugins work off
 
 This repository is the JUCE module, `inlay_product_unlocking`, for plugin developers who sell their plugins.
 
+![The ready-made activation screen over the Field 01 demo synthesiser: the blurred plugin editor behind the text "Activation required" and an "Activate" button](https://raw.githubusercontent.com/inlay-cloud/inlay-juce-module/main/docs/images/activation-screen.png)
+
 - [Website and pricing](https://inlay.cloud)
 - [Documentation](https://inlay.cloud/docs/)
-- [Example plugins](#examples)
+- [Example plugins](https://github.com/inlay-cloud/inlay-juce-module#examples)
 - [Demo video](https://www.youtube.com/watch?v=F2JU75bMwr8)
 - [Inlay Console](https://console.inlay.cloud) (production) and [Inlay Console dev](https://console-dev.inlay.cloud) (sandbox for trying things out, no subscription required)
 
@@ -44,7 +46,7 @@ The [JUCE quickstart](https://inlay.cloud/docs/juce-quickstart/) on the website 
 
 ### Add it with your AI coding agent
 
-Copy this prompt and give it to your coding agent in your plugin's project folder. It works with CMake and Projucer projects. The agent asks which environment to set up, sandbox or production, and for the product ID and public key, so set up the product as in [step 1](#1-set-up-the-product-in-the-console) first. If you do not have the values yet, it leaves placeholders.
+Copy this prompt and give it to your coding agent in your plugin's project folder. It works with CMake and Projucer projects. The agent asks which environment to set up, sandbox or production, and for the product ID and public key, so set up the product as in [step 1](https://github.com/inlay-cloud/inlay-juce-module#1-set-up-the-product-in-the-console) first. If you do not have the values yet, it leaves placeholders.
 
 <!-- The source of this prompt is https://inlay.cloud/docs/juce-quickstart/. Change it there first, then copy it here unchanged. -->
 
@@ -89,7 +91,7 @@ target_link_libraries(MyPlugin
         inlay::inlay_product_unlocking)
 ```
 
-With Projucer, download the [v1.1.1 release](https://github.com/inlay-cloud/inlay-juce-module/tree/v1.1.1) of this repository and add the `modules/inlay_product_unlocking` folder as a module. See [installation](docs/inlay_product_unlocking.md#module-installation) for details and the git submodule option.
+With Projucer, download the [v1.1.1 release](https://github.com/inlay-cloud/inlay-juce-module/tree/v1.1.1) of this repository and add the `modules/inlay_product_unlocking` folder as a module. See [installation](https://github.com/inlay-cloud/inlay-juce-module/blob/main/docs/inlay_product_unlocking.md#module-installation) for details and the git submodule option.
 
 ### 3. Create the unlocker
 
@@ -146,7 +148,7 @@ void MyEditor::resized()
 }
 ```
 
-If your plugin has no editor class of its own, or uses `juce::GenericAudioProcessorEditor`, see [Default UI](docs/inlay_product_unlocking.md#default-ui) in the full guide.
+If your plugin has no editor class of its own, or uses `juce::GenericAudioProcessorEditor`, see [Default UI](https://github.com/inlay-cloud/inlay-juce-module/blob/main/docs/inlay_product_unlocking.md#default-ui) in the full guide.
 
 ### 5. Protect the audio
 
@@ -187,19 +189,19 @@ Both are plugins you can build from this repository, as Standalone or VST3. Repl
 
 | Example | What it shows |
 | --- | --- |
-| [Field 01 Demo](examples/Field01Demo/README.md) | A synthesiser with its own UI: the activation screen over a custom editor, locked audio, offline activation (requires Inlay Plus). CMake. |
-| [Arpeggiator](examples/ArpeggiatorTutorial) | A MIDI effect based on the JUCE arpeggiator tutorial: the activation screen over a generic editor. CMake or Projucer. |
+| [Field 01 Demo](https://github.com/inlay-cloud/inlay-juce-module/blob/main/examples/Field01Demo/README.md) | A synthesiser with its own UI: the activation screen over a custom editor, locked audio, offline activation (requires Inlay Plus). CMake. |
+| [Arpeggiator](https://github.com/inlay-cloud/inlay-juce-module/tree/main/examples/ArpeggiatorTutorial) | A MIDI effect based on the JUCE arpeggiator tutorial: the activation screen over a generic editor. CMake or Projucer. |
 
 `cmake -S . -B build && cmake --build build --target Field01Demo_Standalone` builds the first one; use `ArpeggiatorTutorial_Standalone` for the second.
 
 ## Documentation
 
-- [Full integration guide](docs/inlay_product_unlocking.md), also [on the website](https://inlay.cloud/docs/integrating-inlay-product-unlocking-juce/): custom UI, offline activation, app updates, local persistence.
-- [Data sent to the Inlay backend](docs/privacy-data.md) and the [privacy notice](https://inlay.cloud/privacy).
+- [Full integration guide](https://github.com/inlay-cloud/inlay-juce-module/blob/main/docs/inlay_product_unlocking.md), also [on the website](https://inlay.cloud/docs/integrating-inlay-product-unlocking-juce/): custom UI, offline activation, app updates, local persistence.
+- [Data sent to the Inlay backend](https://github.com/inlay-cloud/inlay-juce-module/blob/main/docs/privacy-data.md) and the [privacy notice](https://inlay.cloud/privacy).
 
 ## Support, security and license
 
 - Bugs and integration questions: [GitHub issues](https://github.com/inlay-cloud/inlay-juce-module/issues) or info@inlay.cloud.
-- Security issues and activation bypasses: report privately, see [SECURITY.md](SECURITY.md).
-- Building and testing this repository: [CONTRIBUTING.md](CONTRIBUTING.md).
-- The module is licensed under the [MIT License](LICENSE). Using it requires an Inlay account; see [pricing](https://inlay.cloud).
+- Security issues and activation bypasses: report privately, see [SECURITY.md](https://github.com/inlay-cloud/inlay-juce-module/blob/main/SECURITY.md).
+- Building and testing this repository: [CONTRIBUTING.md](https://github.com/inlay-cloud/inlay-juce-module/blob/main/CONTRIBUTING.md).
+- The module is licensed under the [MIT License](https://github.com/inlay-cloud/inlay-juce-module/blob/main/LICENSE). Using it requires an Inlay account; see [pricing](https://inlay.cloud).
